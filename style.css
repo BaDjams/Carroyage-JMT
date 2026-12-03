@@ -749,6 +749,24 @@ body.ftm-open { overflow: hidden; }
 .map-base-row input { flex: none; margin: 0; }
 .map-base-note { margin: 4px 12px 6px; padding: 6px 8px; border-radius: 6px; background: #ecfdf5; color: #065f46; font-size: 12px; }
 .map-base-note.hidden { display: none; }
+.map-base-user-row { display: flex; align-items: center; gap: 4px; }
+.map-base-user-row > .map-base-row { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.map-base-row-btn { flex: none; min-width: 26px; height: 26px; padding: 0 4px; border: 1px solid rgba(0,0,0,0.2); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.map-base-row-btn:hover { background: rgba(0,0,0,0.06); }
+.map-base-add-wmts { margin-top: 6px; width: 100%; padding: 4px 8px; text-align: left; border: 1px dashed rgba(0,0,0,0.3); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.dark .map-base-row-btn, .dark .map-base-add-wmts { border-color: #6b7280; }
+.wmts-dialog { width: min(480px, calc(100vw - 32px)); padding: 16px; border: 1px solid #ccc; border-radius: 10px; color: #111; background: #fff; }
+.wmts-dialog::backdrop { background: rgba(0,0,0,0.4); }
+.wmts-dialog h3 { margin: 0 0 6px; font-size: 16px; font-weight: 700; }
+.wmts-dialog-msg { margin: 0 0 10px; font-size: 13px; opacity: .85; }
+.wmts-dialog-msg.is-error { color: #b91c1c; opacity: 1; }
+.wmts-dialog label { display: block; margin: 8px 0; font-size: 13px; }
+.wmts-dialog input { display: block; width: 100%; box-sizing: border-box; margin-top: 2px; padding: 6px 8px; border: 1px solid #bbb; border-radius: 6px; font: inherit; }
+.wmts-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.wmts-dialog-actions button { padding: 6px 12px; border: 1px solid #bbb; border-radius: 6px; background: #f4f4f4; cursor: pointer; }
+.wmts-dialog-actions button[type="submit"] { background: #1a73e8; border-color: #1a73e8; color: #fff; }
+.dark .wmts-dialog { background: #1f2937; color: #f3f4f6; border-color: #4b5563; }
+.dark .wmts-dialog input { background: #111827; color: #f3f4f6; border-color: #4b5563; }
 .dark .map-base-select {
   background-color: #374151; color: #f3f4f6; border-color: #4b5563;
   background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%23e5e7eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>');

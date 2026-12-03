@@ -1,12 +1,19 @@
 // version.js
 
 // Source unique de vérité pour la version de l'application.
-const APP_VERSION = '23.57';
+const APP_VERSION = '23.58';
 
 // Une ligne courte par changement, telle que l'utilisateur la voit : ce qui change,
 // sans le pourquoi ni le comment. Guillemets doubles : les apostrophes françaises
 // s'écrivent telles quelles.
 const CHANGELOG = [
+  {
+    version: "23.58",
+    date: "2026-12-03",
+    changes: [
+      "Fonds de carte : « ＋ Flux WMTS… » ajoute un flux WMTS (adresse de son GetCapabilities, ou gabarit de tuiles) comme fond, famille « Flux WMTS » ; carroyage, export de zone et Créer MBTiles s'en servent comme des autres fonds, et les surcouches de routes se cochent par-dessus au choix. ⌖ recentre la carte sur la zone du flux, ✕ le retire. Les flux Airbus OneAtlas passent par le worker Airbus de CadoTour, avec votre clé d'API",
+    ],
+  },
   {
     version: "23.57",
     date: "2026-11-27",

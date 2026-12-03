@@ -20,7 +20,13 @@ const FONDS_STACK_Z = Object.freeze({ BASE: 1, OFFLINE: 10, OVERLAY: 20 });
 const FOND_KINDS = Object.freeze([
     { kind: 'sat', label: 'Satellite' },
     { kind: 'carto', label: 'Cartes' },
+    // Flux saisis par l'utilisateur (wmtsFlux.js) : `family` 'wmts', `kind` 'sat'
+    // pour la règle des routes (aucune d'office, au choix à la main).
+    { kind: 'wmts', label: 'Flux WMTS' },
 ]);
+
+/** Famille d'un fond au menu. */
+const fondsFamily = b => b.family || b.kind || 'carto';
 
 /**
  * Anciens fonds composites (jusqu'à la v23.50) → le fond et les surcouches qui
@@ -149,7 +155,8 @@ function fondsNormalizeState(raw, { bases, overlays, fallback }) {
 // Catalogue proposé sur ce poste (clés de config.private.js), relu à chaque
 // fois : une entrée ajoutée en cours de route (essais) y figure aussitôt.
 function fondsCatalogue() {
-    const bases = (typeof MAP_LAYERS !== 'undefined' ? MAP_LAYERS : []).filter(mapLayerAvailable);
+    const bases = [...(typeof MAP_LAYERS !== 'undefined' ? MAP_LAYERS : []).filter(mapLayerAvailable),
+        ...(typeof wmtsUserBases === 'function' ? wmtsUserBases() : [])];
     const overlays = (typeof MAP_OVERLAYS !== 'undefined' ? MAP_OVERLAYS : []).filter(mapLayerAvailable);
     const ids = bases.map(b => b.id);
     const fallback = ids.includes(FONDS_DEFAULT_BASE) ? FONDS_DEFAULT_BASE : ids[0];
@@ -207,6 +214,18 @@ function fondsSet(next) {
     for (const fn of _fondsListeners) fn(fondsState());
 }
 
+/**
+ * Le catalogue a changé (flux WMTS ajouté ou retiré, clé Airbus) : le choix y
+ * est ramené — un fond retiré laisse place au fond par défaut — et les cartes
+ * refont leur menu.
+ */
+function fondsRefresh() {
+    const { normalize } = fondsCatalogue();
+    _fondsState = normalize(fondsState());
+    try { localStorage.setItem(FONDS_STORAGE_KEY, JSON.stringify(_fondsState)); } catch (e) { /* stockage indisponible */ }
+    for (const fn of _fondsListeners) fn(fondsState());
+}
+
 /** Suit les changements de choix ; rend de quoi arrêter. */
 function fondsSubscribe(fn) {
     _fondsListeners.add(fn);
@@ -246,7 +265,8 @@ function fondsConfig(state = fondsState()) {
 
 // Entrée du catalogue (fond ou surcouche) à laquelle appartient une couche de `layers`.
 function _fondsLayerEntry(layer) {
-    const all = [...(typeof MAP_LAYERS !== 'undefined' ? MAP_LAYERS : []), ...(typeof MAP_OVERLAYS !== 'undefined' ? MAP_OVERLAYS : [])];
+    const all = [...(typeof MAP_LAYERS !== 'undefined' ? MAP_LAYERS : []), ...(typeof MAP_OVERLAYS !== 'undefined' ? MAP_OVERLAYS : []),
+        ...(typeof wmtsUserBases === 'function' ? wmtsUserBases() : [])];
     return all.find(c => c.layers.includes(layer)) || null;
 }
 
@@ -316,7 +336,7 @@ function fondsAttach(map, { position = 'topright' } = {}) {
         baseInputs.clear(); overlayInputs.clear();
         baseSection.replaceChildren(el('h3', { textContent: 'Fond' }));
         for (const { kind, label } of FOND_KINDS) {
-            const family = bases.filter(b => (b.kind || 'carto') === kind);
+            const family = bases.filter(b => fondsFamily(b) === kind);
             if (!family.length) continue;
             const group = el('div', { className: 'map-base-family' }, [el('h4', { textContent: label })]);
             for (const b of family) {
@@ -324,9 +344,16 @@ function fondsAttach(map, { position = 'topright' } = {}) {
                 input.dataset.base = b.id;
                 input.addEventListener('change', () => { if (input.checked) fondsSet({ base: b.id }); });
                 baseInputs.set(b.id, input);
-                group.append(el('label', { className: 'map-base-row' }, [input, ' ' + b.name]));
+                const row = el('label', { className: 'map-base-row' }, [input, ' ' + b.name]);
+                group.append(b.user ? userRow(b, row) : row);
             }
             baseSection.append(group);
+        }
+        if (typeof wmtsFluxAdd === 'function') {
+            const add = el('button', { type: 'button', className: 'map-base-add-wmts', textContent: '＋ Flux WMTS…',
+                title: 'Ajouter comme fond de carte un flux WMTS (adresse de son GetCapabilities), Airbus OneAtlas compris' });
+            add.addEventListener('click', () => { setOpen(false); wmtsFluxAdd(); });
+            baseSection.append(add);
         }
         overlaySection.replaceChildren(el('h3', { textContent: 'Surcouches' }));
         for (const o of overlays) {
@@ -341,11 +368,40 @@ function fondsAttach(map, { position = 'topright' } = {}) {
         overlaySection.classList.toggle('hidden', !overlays.length);
     }
 
+    // Ligne d'un flux saisi : ⌖ cadre la carte sur son emprise (et le choisit),
+    // ✕ le retire de ce poste.
+    function userRow(b, row) {
+        const btn = (text, label, action) => {
+            const node = el('button', { type: 'button', className: 'map-base-row-btn', textContent: text, title: label });
+            node.setAttribute('aria-label', `${label} : ${b.name}`);
+            node.addEventListener('click', e => { e.preventDefault(); action(); });
+            return node;
+        };
+        const [w, s, e, n] = b.bounds || [];
+        return el('div', { className: 'map-base-user-row' }, [row,
+            ...(b.bounds ? [btn('⌖', 'Centrer sur le flux', () => {
+                if (fondsState().base !== b.id) fondsSet({ base: b.id });
+                map.fitBounds([[s, w], [n, e]]);
+            })] : []),
+            btn('✕', 'Retirer le flux', () => wmtsFluxRemove(b.id))]);
+    }
+
+    let catalogueSig = '';
     // Pose sur la carte le fond et les surcouches retenus, retire les autres. Un
     // .mbtiles chargé les retire tous.
     function apply() {
         const state = fondsState();
         const { bases, overlays } = fondsCatalogue();
+        // Catalogue changé (flux ajouté, retiré, clé Airbus) : les couches des
+        // flux sont refaites, le menu aussi.
+        const sig = [...bases, ...overlays].map(c => `${c.id}\u0000${c.name}\u0000${c.layers.map(l => l.url).join()}`).join('\n');
+        if (sig !== catalogueSig) {
+            for (const [id, layer] of layers) {
+                if (!id.startsWith('wmts_')) continue;
+                if (layer && map.hasLayer(layer)) map.removeLayer(layer);
+                layers.delete(id);
+            }
+        }
         for (const b of bases) {
             const wanted = !offline && b.id === state.base;
             const layer = wanted || layers.has(b.id) ? layerOf(b, FONDS_STACK_Z.BASE) : null;
@@ -360,7 +416,8 @@ function fondsAttach(map, { position = 'topright' } = {}) {
             if (wanted && !map.hasLayer(layer)) layer.addTo(map);
             else if (!wanted && map.hasLayer(layer)) map.removeLayer(layer);
         }
-        if (baseInputs.size !== bases.length || overlayInputs.size !== overlays.length) build();
+        if (sig !== catalogueSig || baseInputs.size !== bases.length || overlayInputs.size !== overlays.length) build();
+        catalogueSig = sig;
         const name = offline ? `📦 ${offline}` : (bases.find(b => b.id === state.base)?.name || '');
         button.textContent = name;
         root.dataset.fond = name;
@@ -420,5 +477,5 @@ Object.assign(window, {
     FONDS_STACK_Z, FOND_KINDS, FONDS_LEGACY_BASES, FONDS_STORAGE_KEY, FONDS_DEFAULT_BASE,
     fondsCurrentBaseId, fondsToggleOverlay, fondsRoadOverlayFor, fondsWithRoadRule, fondsAfterBaseChosen,
     fondsNormalizeState, fondsCatalogue,
-    fondsState, fondsSet, fondsSubscribe, fondsConfig, fondsName, fondsLayerName, fondsAttach,
+    fondsState, fondsSet, fondsSubscribe, fondsRefresh, fondsFamily, fondsConfig, fondsName, fondsLayerName, fondsAttach,
 });
