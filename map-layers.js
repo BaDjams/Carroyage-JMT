@@ -562,6 +562,8 @@ function createMapLayer(cfg, { zIndex } = {}) {
         const opts = { ...base };
         if (layerData.minZoom !== undefined) opts.minZoom = layerData.minZoom;
         if (layerData.maxZoom !== undefined) opts.maxNativeZoom = layerData.maxZoom;
+        // Emprise annoncée (flux WMTS saisi, wmtsFlux.js) : rien n'est demandé au-delà.
+        if (layerData.bounds) opts.bounds = [[layerData.bounds[1], layerData.bounds[0]], [layerData.bounds[3], layerData.bounds[2]]];
         if (layerData.type === 'quadkey') return new _FondsQuadKeyLayer(layerData.url, opts);
         if (layerData.type === 'yandex') return new _FondsYandexLayer(layerData.url, opts);
         // WMS : Leaflet compose lui-meme le GetMap a partir du CRS de la carte.

@@ -71,3 +71,15 @@ toutes les cartes ; les exports lisent `fondsConfig()`. Une règle qui change d'
 côté (groupes, ordre, ancien identifiant) change de l'autre, et les deux
 catalogues `map-layers.js` restent en phase. Tests : `node tools/test_fonds.mjs`,
 `node tools/test_fonds_browser.mjs`.
+
+## Flux WMTS comme CadoTour
+
+`wmtsCapabilities.js` (lecture d'un GetCapabilities WMTS) est une COPIE CONFORME
+de `wmtsCapabilities.js` de CadoTour : même corps, à l'indentation près (script
+classique ici, module ES là-bas). Toute évolution se fait dans les deux dépôts,
+dans la même passe ; `node tools/test_wmts.mjs` compare les deux corps quand
+CadoTour est voisin. `wmtsFlux.js` reprend `wmtsFlows.js` et `wmtsFlowAdd.js` de
+CadoTour (même forme de flux retenu, même passage des flux Airbus OneAtlas par le
+worker `airbus` de CadoTour), mais un flux est ici un FOND (famille « Flux WMTS »
+de `fonds.js`) : routes au choix par-dessus, carroyage et Créer MBTiles dessus.
+Tests : `node tools/test_wmts.mjs`, `node tools/test_wmts_browser.mjs`.

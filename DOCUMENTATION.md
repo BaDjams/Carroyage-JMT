@@ -81,6 +81,8 @@ L'ordre dans `index.html` est important — plusieurs fichiers exposent des vari
 2. JSZip / FileSaver   → libs tierces
 3. utilities.js        → fonctions partagées (rotation, conversions)
 4. map-layers.js       → MAP_LAYERS (fonds), MAP_OVERLAYS (surcouches), clés API
+   wmtsCapabilities.js → lecture d'un GetCapabilities WMTS (copie conforme de CadoTour)
+   wmtsFlux.js         → flux WMTS saisis, proposés comme fonds (§7.11)
    fonds.js            → choix du fond et des surcouches, menu de la carte
 5. icons.js / icons-catalog.js → ICON_LIBRARY, ICON_CATALOG
 6. carroyageCado.js    → générateur CADO + init Leaflet mode 1
@@ -1268,6 +1270,20 @@ Branchements :
 
 ---
 
+### 7.11 Flux WMTS saisis (`wmtsFlux.js`, `wmtsCapabilities.js`)
+
+Menu des fonds › « ＋ Flux WMTS… » : l'utilisateur colle l'adresse du **GetCapabilities** d'un flux WMTS, ou un gabarit de tuiles `{z}/{x}/{y}`. Le flux devient un **fond**, rangé dans la famille « Flux WMTS » du menu, et il est aussitôt choisi. Comme tout fond, il sert aux trois cartes et à tous les exports (`fondsConfig()`) :
+
+- **Créer MBTiles** : la zone se dessine sur le flux, comme pour tout fichier ; les niveaux s'arrêtent au dernier niveau annoncé par le flux (`stackMaxZoom`).
+- **Carroyage rapide** et **export de zone** : le carroyage se pose sur le flux.
+- **Routes** : aucune surcouche de routes d'office (`kind` `'sat'`, `roads: null`) ; celles qu'on coche à la main se posent par-dessus et sont retenues, selon la règle des routes de `fonds.js`.
+
+**Lecture du flux.** `wmtsCapabilities.js` est une COPIE CONFORME de celui de CadoTour (même corps, à l'indentation près ; `tools/test_wmts.mjs` le vérifie quand CadoTour est voisin). Seuls les jeux de tuiles en Web Mercator (EPSG:3857) sont retenus, avec des identifiants de niveau « préfixe + niveau ». Le format PNG est préféré. L'emprise annoncée (`WGS84BoundingBox`) borne les tuiles demandées à l'écran et donne le bouton **⌖**, qui recentre la carte sur la zone du flux. Le bouton **✕** retire le flux ; si c'était le fond choisi, le fond par défaut reprend.
+
+**Stockage.** Les flux sont retenus sur le poste (`localStorage`, clé `cjmt.wmts.flux`, 30 au plus), sous la même forme que dans CadoTour.
+
+**Airbus OneAtlas.** Ses flux demandent un jeton, tiré d'une clé d'API et envoyé dans un en-tête, ce qu'une tuile `<img>` ne sait pas faire. Ils passent donc par le worker `airbus` de CadoTour (`proxy/airbus-worker.js` là-bas), qui échange la clé contre le jeton et ne relaie que les adresses `/api/v1/items/<id>/wmts…`. La clé est saisie dans la fenêtre d'ajout et retenue sur le poste (`cjmt.airbus.key`). Elle n'entre jamais dans le flux retenu : elle s'ajoute à l'adresse au moment d'afficher ou d'exporter. Un flux Airbus sans clé n'est pas proposé. L'adresse du worker se change par `AIRBUS_PROXY_URL` dans `config.private.js`.
+
 ## 8. Pipelines d'export
 
 Toutes les exports passent par le même `gridData` (lignes + étiquettes) calculé une seule fois, puis dispatché.
@@ -1475,6 +1491,9 @@ var IBOATING_WMTS_MAXZOOM = 17;
 var SHOM_API_KEY = 'xxx';
 var SHOM_RASTER_LAYER = 'RASTER_MARINE_3857_WMTS';
 var SHOM_INSPIRE_LAYER = 'TCHR_3857_WMTS';
+
+// Worker des flux Airbus OneAtlas (§7.11) : celui de CadoTour par défaut.
+var AIRBUS_PROXY_URL = 'https://cadotour-airbus.bureau-cado.workers.dev';
 
 // Surcharges facultatives pour EMODnet (§7.7) : valeurs par defaut sinon.
 var EMODNET_WMS = 'https://ows.emodnet-bathymetry.eu/wms';
