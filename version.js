@@ -1,12 +1,19 @@
 // version.js
 
 // Source unique de vérité pour la version de l'application.
-const APP_VERSION = '23.59';
+const APP_VERSION = '23.60';
 
 // Une ligne courte par changement, telle que l'utilisateur la voit : ce qui change,
 // sans le pourquoi ni le comment. Guillemets doubles : les apostrophes françaises
 // s'écrivent telles quelles.
 const CHANGELOG = [
+  {
+    version: "23.60",
+    date: "2026-12-07",
+    changes: [
+      "Créer MBTiles, adresses hors ligne : les adresses pouvaient échouer (« OpenStreetMap (Overpass) injoignable ») alors que le réseau routier passait, les requêtes partant ensemble au-delà de ce que le serveur accepte. Elles partent désormais l'une après l'autre et sont reprises quand le serveur est saturé ; un échec des lieux nommés n'emporte plus les adresses, et une Base Adresse Nationale indisponible renvoie à « Fichier BAN déjà téléchargé »",
+    ],
+  },
   {
     version: "23.59",
     date: "2026-12-07",

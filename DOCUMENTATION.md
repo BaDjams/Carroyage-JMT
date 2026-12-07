@@ -404,6 +404,10 @@ Interface Mode 3 (carte Leaflet + contrôles + barre de progression).
   répond pas) ; lieux nommés et voies par l'API Overpass. Le réseau routier est refusé au-delà
   de 2 500 km² (`OFFLINE_ROADS_MAX_KM2`). Un échec de ces données n'arrête pas le fichier :
   l'étape passe en erreur et le bilan le dit. Test : `node tools/test_offline_index.mjs`.
+  Les requêtes Overpass passent **l'une après l'autre** (file commune, `OVERPASS_RETRY_MS`) : lancées ensemble, elles
+  dépassaient la limite d'un serveur (429, souvent sans en-tête CORS, vu comme « injoignable »). Une requête refusée est
+  reprise sur l'autre serveur, puis après 15 et 45 s. Un échec des lieux n'emporte pas les adresses (dit au bilan) ; une BAN
+  indisponible renvoie à « Fichier BAN déjà téléchargé ». Test : `node tools/test_offline_index_browser.mjs`.
 
 **Spécifique** : gestion projection EPSG:3395 pour Yandex (correction nécessaire), gestion QuadKey pour Bing.
 

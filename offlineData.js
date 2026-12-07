@@ -8,7 +8,8 @@
 //   téléchargé, choisi sur le poste (.csv ou .csv.gz) ;
 // - lieux nommés et réseau routier : OpenStreetMap, par l'API Overpass (© contributeurs OpenStreetMap, ODbL).
 //
-// API exposée sur window : OFFLINE_ROADS_MAX_KM2, offlineZoneAreaKm2, readOfflineOptions, collectOfflineData.
+// API exposée sur window : OFFLINE_ROADS_MAX_KM2, offlineZoneAreaKm2, readOfflineOptions, collectOfflineData,
+// OVERPASS_RETRY_MS (pauses entre deux tours de reprise).
 
 (function (global) {
     'use strict';
@@ -44,18 +45,43 @@
     }
 
     // ── Overpass ──────────────────────────────────────────────────────────────
-    async function overpass(query, signal) {
+    // Un serveur Overpass ne sert que quelques requêtes à la fois par poste ; au-delà, il répond 429 (ou 504 quand il
+    // est chargé), souvent sans en-tête CORS : le navigateur n'en voit alors qu'une erreur réseau. Les requêtes passent
+    // donc l'une après l'autre (adresses, lieux et voies ne partent plus ensemble), et une requête refusée est reprise,
+    // sur l'autre serveur puis après une pause.
+    const OVERPASS_RETRY_MS = [0, 15000, 45000];   // pause avant chaque tour (les deux serveurs à chaque tour)
+    let overpassQueue = Promise.resolve();
+
+    function overpass(query, signal) {
+        const run = overpassQueue.then(() => overpassNow(query, signal));
+        overpassQueue = run.catch(() => {});
+        return run;
+    }
+
+    function pause(ms, signal) {
+        return new Promise((resolve, reject) => {
+            if (signal?.aborted) return reject(new DOMException('Abandon', 'AbortError'));
+            const t = setTimeout(resolve, ms);
+            signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Abandon', 'AbortError')); }, { once: true });
+        });
+    }
+
+    async function overpassNow(query, signal) {
         let last = null;
-        for (const url of OVERPASS_ENDPOINTS) {
-            try {
-                const resp = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }), signal });
-                if (resp.ok) return (await resp.json()).elements || [];
-                last = new Error(resp.status === 429 || resp.status === 504
-                    ? 'serveur OpenStreetMap (Overpass) saturé, réessayez dans quelques minutes'
-                    : `OpenStreetMap (Overpass) a répondu ${resp.status}`);
-            } catch (e) {
-                if (e.name === 'AbortError') throw e;
-                last = new Error('OpenStreetMap (Overpass) injoignable');
+        for (const wait of OVERPASS_RETRY_MS) {
+            if (wait) await pause(wait, signal);
+            for (const url of OVERPASS_ENDPOINTS) {
+                try {
+                    const resp = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }), signal });
+                    if (resp.ok) return (await resp.json()).elements || [];
+                    if (resp.status === 400) throw new Error('OpenStreetMap (Overpass) a refusé la requête (400)');
+                    last = new Error(resp.status === 429 || resp.status === 504
+                        ? 'serveurs OpenStreetMap (Overpass) saturés, réessayez dans quelques minutes'
+                        : `OpenStreetMap (Overpass) a répondu ${resp.status}`);
+                } catch (e) {
+                    if (e.name === 'AbortError' || /\(400\)/.test(e.message)) throw e;
+                    last = new Error('serveurs OpenStreetMap (Overpass) injoignables ou saturés, réessayez dans quelques minutes');
+                }
             }
         }
         throw last;
@@ -125,7 +151,10 @@
             } else if (source === 'ban') {
                 try {
                     note('addr', 'départements de la zone');
-                    const deps = await departmentsOf(bbox, signal);
+                    const deps = await departmentsOf(bbox, signal).catch(e => {
+                        if (e.name === 'AbortError') throw e;
+                        throw new Error(`départements de la zone introuvables : ${e.message}`);
+                    });
                     if (!deps.length) throw new Error('zone hors de France');
                     for (const dep of deps) {
                         note('addr', `BAN, département ${dep}`);
@@ -137,7 +166,8 @@
                     sources.push('BAN (Licence Ouverte)');
                 } catch (e) {
                     if (e.name === 'AbortError') throw e;
-                    out.warnings.push(`Base Adresse Nationale indisponible (${e.message}) : adresses d'OpenStreetMap à la place.`);
+                    out.warnings.push(`Base Adresse Nationale indisponible (${e.message}) : adresses d'OpenStreetMap à la place. `
+                        + `Pour celles de la BAN, téléchargez l'export du département (adresses-XX.csv.gz) sur adresse.data.gouv.fr et choisissez « Fichier BAN déjà téléchargé ».`);
                     out.addresses.length = 0;
                     source = 'osm';
                 }
@@ -150,9 +180,15 @@
             out.addrSource = sources.join(' ; ');
         }
         if (opts.places) {
+            // Un échec des lieux n'emporte pas les adresses déjà réunies : il est dit au bilan.
             note('addr', 'lieux nommés OpenStreetMap');
-            out.places = osmPlaces(await overpass(overpassQuery('places', bbox), signal));
-            if (!out.addrSource.includes('OpenStreetMap')) out.addrSource = [out.addrSource, '© contributeurs OpenStreetMap (ODbL)'].filter(Boolean).join(' ; ');
+            try {
+                out.places = osmPlaces(await overpass(overpassQuery('places', bbox), signal));
+                if (!out.addrSource.includes('OpenStreetMap')) out.addrSource = [out.addrSource, '© contributeurs OpenStreetMap (ODbL)'].filter(Boolean).join(' ; ');
+            } catch (e) {
+                if (e.name === 'AbortError' || !opts.addresses) throw e;
+                out.warnings.push(`Lieux nommés non inclus : ${e.message}.`);
+            }
         }
         if (opts.roads) {
             note('roads', 'voies OpenStreetMap');
@@ -167,4 +203,5 @@
     global.offlineZoneAreaKm2 = offlineZoneAreaKm2;
     global.readOfflineOptions = readOfflineOptions;
     global.collectOfflineData = collectOfflineData;
+    global.OVERPASS_RETRY_MS = OVERPASS_RETRY_MS;   // les parcours d'essai raccourcissent les pauses
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -845,7 +845,11 @@ em { font-style: italic; }
   export BAN choisi sur le poste, ou d'OpenStreetMap (hors de France, et en repli si la BAN ne
   répond pas) ; lieux nommés et voies par l'API Overpass. Le réseau routier est refusé au-delà
   de 2 500 km² (<code>OFFLINE_ROADS_MAX_KM2</code>). Un échec de ces données n'arrête pas le fichier :
-  l'étape passe en erreur et le bilan le dit. Test : <code>node tools/test_offline_index.mjs</code>.</li>
+  l'étape passe en erreur et le bilan le dit. Test : <code>node tools/test_offline_index.mjs</code>.
+  Les requêtes Overpass passent <strong>l'une après l'autre</strong> (file commune, <code>OVERPASS_RETRY_MS</code>) : lancées ensemble, elles
+  dépassaient la limite d'un serveur (429, souvent sans en-tête CORS, vu comme « injoignable »). Une requête refusée est
+  reprise sur l'autre serveur, puis après 15 et 45 s. Un échec des lieux n'emporte pas les adresses (dit au bilan) ; une BAN
+  indisponible renvoie à « Fichier BAN déjà téléchargé ». Test : <code>node tools/test_offline_index_browser.mjs</code>.</li>
 </ul>
 <p><strong>Spécifique</strong> : gestion projection EPSG:3395 pour Yandex (correction nécessaire), gestion QuadKey pour Bing.</p>
 <h4 id="jobstepsjs-etapes-du-gestionnaire-de-taches"><code>jobSteps.js</code> — étapes du gestionnaire de tâches</h4>

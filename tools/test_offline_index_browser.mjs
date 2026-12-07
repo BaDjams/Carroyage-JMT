@@ -5,7 +5,8 @@
 // (Overpass) sont simulés par le parcours : aucune requête ne sort. Le fichier produit porte adresses, lieux et
 // réseau routier de la zone seule ; si CadoTour est voisin (../CadoTour ou ../VirtualTour), sa recherche et son
 // itinéraire hors ligne y sont rejoués. Un second passage : BAN injoignable, adresses d'OpenStreetMap, et le bilan le
-// dit. Enfin, une zone trop grande refuse le réseau routier.
+// dit. Un troisième : Overpass saturé, requêtes reprises l'une après l'autre, lieux non inclus sans perdre les adresses.
+// Enfin, une zone trop grande refuse le réseau routier.
 import http from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
@@ -60,8 +61,10 @@ const OSM_ADDR = { elements: [
 
 const CADO = ['../CadoTour', '../VirtualTour'].map(d => path.resolve(root, d)).find(d => existsSync(path.join(d, 'offlineRoutes.js')));
 
-async function scenario(page, { banOk }) {
-    const asked = { overpass: [], ban: [] };
+async function scenario(page, { banOk, busy = false }) {
+    // busy : serveurs Overpass saturés — les deux premiers essais de chaque requête sont refusés (429 sans en-tête CORS,
+    // vus par le navigateur comme une erreur réseau), et les lieux ne passent jamais (504).
+    const asked = { overpass: [], ban: [], tries: new Map(), inFlight: 0, maxInFlight: 0 };
     await page.unroute('**/*').catch(() => {});
     await page.route('**/*', async route => {
         const req = route.request(), url = req.url();
@@ -70,6 +73,15 @@ async function scenario(page, { banOk }) {
         if (/\/api\/interpreter/.test(url)) {
             const q = new URLSearchParams(req.postData() || '').get('data') || '';
             asked.overpass.push(q);
+            asked.inFlight++; asked.maxInFlight = Math.max(asked.maxInFlight, asked.inFlight);
+            await new Promise(r => setTimeout(r, 100));   // le temps qu'une requête simultanée se voie
+            asked.inFlight--;
+            const tries = (asked.tries.get(q) || 0) + 1;
+            asked.tries.set(q, tries);
+            if (busy && /amenity|place/.test(q) && !/addr:housenumber|highway|admin_level/.test(q)) {
+                return route.fulfill({ status: 504, headers: cors, body: '' });
+            }
+            if (busy && tries <= 2) return route.fulfill({ status: 429, body: '' });
             const body = /admin_level/.test(q) ? { elements: [{ type: 'relation', id: 7457, tags: { 'ref:INSEE': '78', name: 'Yvelines' } }] }
                 : /highway/.test(q) ? ROADS : /addr:housenumber/.test(q) ? OSM_ADDR : PLACES;
             return route.fulfill({ status: 200, headers: { ...cors, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -89,6 +101,7 @@ async function scenario(page, { banOk }) {
         }
         window.showSaveFilePicker = undefined;
     });
+    await page.evaluate(b => OVERPASS_RETRY_MS.splice(0, Infinity, ...(b ? [0, 50, 50] : [0, 15000, 45000])), busy);
     const download = page.waitForEvent('download', { timeout: 120000 });
     await page.locator('#creator-start-btn').click();
     const file = await (await download).path();
@@ -154,7 +167,19 @@ try {
     assert.deepEqual(db2.prepare('SELECT street FROM addresses').all().map(r => r.street), ['Rue du Moulin']);
     assert.match(db2.prepare("SELECT value FROM metadata WHERE name = 'addr_source'").get().value, /OpenStreetMap/);
     db2.close();
-    assert.match(fallback.report, /Base Adresse Nationale indisponible/);
+    assert.match(fallback.report, /Base Adresse Nationale indisponible.*Fichier BAN déjà téléchargé/);
+    assert.equal(ok.asked.maxInFlight, 1, 'une requête Overpass à la fois');
+
+    // ---- Overpass saturé : requêtes l'une après l'autre, reprises ; les lieux échouent sans emporter les adresses ----
+    const busy = await scenario(page, { banOk: true, busy: true });
+    assert.equal(busy.asked.maxInFlight, 1, 'une requête Overpass à la fois');
+    assert.ok([...busy.asked.tries.values()].some(n => n === 3), 'une requête refusée deux fois passe au troisième essai');
+    const db3 = new DatabaseSync(busy.file, { readOnly: true });
+    assert.equal(db3.prepare('SELECT COUNT(*) n FROM addresses').get().n, 3, 'adresses gardées');
+    assert.equal(db3.prepare('SELECT COUNT(*) n FROM places').get().n, 0);
+    assert.equal(db3.prepare('SELECT COUNT(*) n FROM road_edges').get().n, 4, 'réseau routier repris');
+    db3.close();
+    assert.match(busy.report, /Lieux nommés non inclus : serveurs OpenStreetMap \(Overpass\) saturés/);
 
     // ---- Zone trop grande : réseau routier refusé, et dit ----
     const big = await page.evaluate(() => {
