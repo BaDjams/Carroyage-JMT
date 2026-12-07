@@ -247,6 +247,10 @@ function initCreatorMode() {
         }
         updateCreatorUI();
     });
+    // Adresses et guidage hors ligne : la source des adresses, et le fichier à choisir.
+    for (const id of ['creator-offline-addr', 'creator-offline-places', 'creator-offline-roads', 'creator-offline-addr-source']) {
+        document.getElementById(id)?.addEventListener('change', updateCreatorOffline);
+    }
     document.getElementById('creator-point-radius')?.addEventListener('input', () => {
         if (!currentCreatorCenter) return;
         currentCreatorBounds = boundsAroundPoint(currentCreatorCenter, getCreatorPointRadius());
@@ -531,6 +535,36 @@ function updateCreatorUI() {
     }
 
     startBtn.disabled = (totalTiles === 0) || tooMany;
+    updateCreatorOffline();
+}
+
+// Emprise de la zone, [ouest, sud, est, nord].
+function creatorBbox() {
+    const b = currentCreatorBounds;
+    return b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null;
+}
+
+// Options « Adresses et guidage hors ligne » : la source des adresses, et le
+// réseau routier refusé au-delà d'OFFLINE_ROADS_MAX_KM2, avec la raison.
+function updateCreatorOffline() {
+    const addr = document.getElementById('creator-offline-addr');
+    if (!addr) return;
+    const source = document.getElementById('creator-offline-addr-source');
+    document.getElementById('creator-offline-addr-opts')?.classList.toggle('hidden', !addr.checked);
+    document.getElementById('creator-offline-addr-file')?.classList.toggle('hidden', !addr.checked || source?.value !== 'file');
+    const roads = document.getElementById('creator-offline-roads');
+    const note = document.getElementById('creator-offline-note');
+    const bbox = creatorBbox();
+    const km2 = bbox ? offlineZoneAreaKm2(bbox) : 0;
+    const tooBig = km2 > OFFLINE_ROADS_MAX_KM2;
+    roads.disabled = tooBig;
+    if (tooBig) roads.checked = false;
+    if (note) {
+        note.textContent = tooBig
+            ? `Réseau routier : zone de ${Math.round(km2).toLocaleString('fr-FR')} km², au-delà des ${OFFLINE_ROADS_MAX_KM2.toLocaleString('fr-FR')} km² qu'un téléphone sait parcourir. Réduisez la zone pour l'inclure.`
+            : '';
+        note.classList.toggle('hidden', !tooBig);
+    }
 }
 
 function getTileRange(bounds, zoom) {
@@ -550,7 +584,14 @@ function getTileRange(bounds, zoom) {
 // --- JOB MANAGEMENT ---
 
 class MbtilesJob {
-    constructor(id, bounds, zooms, layerConfig, filename, includeMnt = false, isobaths = null, outputFormat = 'origine', zone = null) {
+    constructor(id, bounds, zooms, layerConfig, filename, includeMnt = false, isobaths = null, outputFormat = 'origine', zone = null, offline = null) {
+        // Adresses, lieux et réseau routier pour la recherche et l'itinéraire hors
+        // ligne de CadoTour (readOfflineOptions, offlineData.js) ; null : aucun.
+        // Téléchargés pendant les tuiles, écrits à l'assemblage (offlineIndex.js).
+        this.offline = offline;
+        this.offlineAbort = offline ? new AbortController() : null;
+        this.offlineData = null;      // promesse des données réunies
+        this.offlineReport = [];      // ce qui est dit à la fin
         // Polygone ou couloir d'une trace : seules ses tuiles (creatorZoneTiles) ;
         // null : tout le rectangle `bounds`.
         this.zone = zone;
@@ -621,6 +662,10 @@ class MbtilesJob {
             for (let z = MNT_MIN_ZOOM; z <= MNT_MAX_ZOOM; z++) total += this._tileCount(z);
             steps.push({ id: 'mnt', label: `Relief (MNT), zooms ${MNT_MIN_ZOOM} à ${MNT_MAX_ZOOM}`, total });
         }
+        if (this.offline?.addresses || this.offline?.places) {
+            steps.push({ id: 'addr', label: this.offline.addresses ? 'Adresses et lieux (hors ligne)' : 'Lieux nommés (hors ligne)', auto: false });
+        }
+        if (this.offline?.roads) steps.push({ id: 'roads', label: 'Réseau routier (hors ligne)', auto: false });
         steps.push({ id: 'asm', label: 'Assemblage du fichier', auto: false });
         return steps;
     }
@@ -753,6 +798,8 @@ class MbtilesJob {
                 this.db.run("BEGIN TRANSACTION;");
             }
 
+            // Adresses et réseau routier : téléchargés pendant les tuiles.
+            if (this.offline) this.offlineData = this._collectOffline();
             await this.processQueue();
 
         } catch (e) {
@@ -1071,6 +1118,7 @@ class MbtilesJob {
             if (this.useOPFS) {
                 await this.assembleFromOPFS();
             } else {
+                await this._writeOffline();
                 this._insertFormatMetadata();
                 this._insertIsobathMetadata();
                 this.db.run("COMMIT;");
@@ -1103,6 +1151,7 @@ class MbtilesJob {
             if (count % 100 === 0) await new Promise(r => setTimeout(r, 0));
         }
 
+        await this._writeOffline();
         this._insertFormatMetadata();
         this._insertIsobathMetadata();
         this.db.run("COMMIT;");
@@ -1115,6 +1164,78 @@ class MbtilesJob {
         this.opfsDir = null;
 
         this.finish();
+    }
+
+    // Le point est-il dans la zone du fichier ? Emprise, puis polygone ou couloir.
+    _inside(lat, lon) {
+        const b = this.bounds;
+        if (lat < b.getSouth() || lat > b.getNorth() || lon < b.getWest() || lon > b.getEast()) return false;
+        if (!this.zone) return true;
+        const [x, y] = ftmLonLatToMerc(lon, lat);
+        return this.zone.polys.some(poly => {
+            let inside = false;
+            for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+                const [xi, yi] = poly[i], [xj, yj] = poly[j];
+                if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+            }
+            return inside;
+        });
+    }
+
+    // Adresses et lieux d'une part, réseau routier de l'autre (offlineData.js).
+    // Un échec n'arrête pas le fichier : la carte est faite, l'étape dit ce qui
+    // manque, et l'autre part est gardée.
+    async _collectOffline() {
+        const b = this.bounds, bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+        const part = async (id, opts) => {
+            this.steps.start(id);
+            try {
+                const data = await collectOfflineData({ ...this.offline, ...opts }, {
+                    bbox, inside: (lat, lon) => this._inside(lat, lon), signal: this.offlineAbort.signal,
+                    note: (_, text) => this.steps.setNote(id, text),
+                });
+                this.offlineReport.push(...data.warnings);
+                this.steps.setNote(id, 'prêt, écrit à l’assemblage');
+                return data;
+            } catch (e) {
+                if (e.name !== 'AbortError') {
+                    this.offlineReport.push(`${id === 'roads' ? 'Réseau routier' : 'Adresses et lieux'} non inclus : ${e.message}.`);
+                    this.steps.failStep(id, e.message);
+                }
+                return null;
+            }
+        };
+        const [addr, roads] = await Promise.all([
+            this.offline.addresses || this.offline.places ? part('addr', { roads: false }) : null,
+            this.offline.roads ? part('roads', { addresses: false, places: false }) : null,
+        ]);
+        return { addr, roads: roads?.roads || null };
+    }
+
+    async _writeOffline() {
+        if (!this.offlineData) return;
+        const { addr, roads } = (await this.offlineData) || {};
+        if (this.isCancelled) return;
+        const sql = { exec: q => this.db.run(q), insert: q => { const st = this.db.prepare(q); return p => { st.run(p); }; } };
+        const date = new Date().toISOString().slice(0, 10), num = n => n.toLocaleString('fr-FR');
+        const credits = [];
+        if (addr) {
+            const n = writeAddressIndex(sql, { addresses: addr.addresses, places: addr.places, source: addr.addrSource, date,
+                inside: (lat, lon) => this._inside(lat, lon) });
+            const plural = (k, one, many) => `${num(k)} ${k > 1 ? many : one}`;
+            this.steps.finish('addr', `${plural(n.addresses, 'adresse', 'adresses')}, ${plural(n.places, 'lieu', 'lieux')}`);
+            if (this.offline.addresses && !n.addresses) this.offlineReport.push('Aucune adresse trouvée dans la zone.');
+            credits.push(...addr.addrSource.split(' ; '));
+        }
+        if (roads) {
+            const n = writeRoadGraph(sql, roads, { source: '© contributeurs OpenStreetMap (ODbL)', date });
+            this.steps.finish('roads', `${num(n.edges)} tronçons`);
+            if (!n.edges) this.offlineReport.push('Aucune voie trouvée dans la zone : pas d’itinéraire hors ligne.');
+            credits.push('© contributeurs OpenStreetMap (ODbL)');
+        }
+        // Les sources des données ajoutées, à citer avec le fichier (licences).
+        const unique = [...new Set(credits.filter(Boolean))];
+        if (unique.length) this.db.run("INSERT INTO metadata VALUES (?, ?)", ['offline_attribution', unique.join(' ; ')]);
     }
 
     // Reprises d'une tuile refusée ou sans réponse (loadExportTile, utilities.js).
@@ -1182,6 +1303,13 @@ class MbtilesJob {
                 const note = document.createElement('p');
                 note.className = "mt-1 text-xs text-gray-600 dark:text-gray-300";
                 note.textContent = `${n} tuile${n > 1 ? 's' : ''} laissée${n > 1 ? 's' : ''} de côté à votre demande (non téléchargeable${n > 1 ? 's' : ''}).`;
+                container.appendChild(note);
+            }
+
+            for (const text of this.offlineReport) {
+                const note = document.createElement('p');
+                note.className = "mt-1 text-xs font-semibold text-orange-600 dark:text-orange-400";
+                note.textContent = text;
                 container.appendChild(note);
             }
 
@@ -1267,6 +1395,7 @@ class MbtilesJob {
     cancel() {
         this.isCancelled = true;
         this.isoAbort?.abort();
+        this.offlineAbort?.abort();
         this.status = 'cancelled';
         this.steps.cancel();
         this.updateUI();
@@ -1300,16 +1429,19 @@ async function startMbtilesJob() {
     if (!filename) filename = `Carte_Offline_${Date.now()}`;
     const includeMnt = document.getElementById('creator-include-mnt')?.checked || false;
     const outputFormat = document.getElementById('creator-tile-format')?.value || 'origine';
-    let isobaths = null;
+    let isobaths = null, offline = null;
     try {
         isobaths = readIsobathOptions('creator');
         if (isobaths) await ensureIsobathModule();
+        offline = readOfflineOptions('creator');
     } catch (e) {
         alert(e.message);
         return;
     }
+    if (offline?.roads && offlineZoneAreaKm2(creatorBbox()) > OFFLINE_ROADS_MAX_KM2) offline.roads = false;   // refusé à l'écran (updateCreatorOffline)
+    if (offline && !offline.addresses && !offline.places && !offline.roads) offline = null;
 
-    const job = new MbtilesJob(jobIdCounter++, currentCreatorBounds, zooms, layerConfig, filename, includeMnt, isobaths, outputFormat, currentCreatorZone);
+    const job = new MbtilesJob(jobIdCounter++, currentCreatorBounds, zooms, layerConfig, filename, includeMnt, isobaths, outputFormat, currentCreatorZone, offline);
     activeJobs.push(job);
     job.start();
 }

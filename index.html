@@ -60,6 +60,8 @@
 <script src="carroyageDFCI.js" defer></script>
 <script src="carroyageNautique.js" defer></script>
 <script src="seedManager.js" defer></script>
+<script src="offlineIndex.js" defer></script>
+<script src="offlineData.js" defer></script>
 <script src="jobSteps.js" defer></script>
 <script type="module" src="tileSource.js"></script>
 </head>
@@ -1065,6 +1067,48 @@
                                 disponibles ci-dessous, y compris le 12 et les niveaux inférieurs.
                             </label>
                         </div>
+
+                        <!-- Adresses et guidage hors ligne : tables ajoutées au fichier (offlineIndex.js),
+                             données réunies par offlineData.js, lues par CadoTour -->
+                        <fieldset class="mt-4 p-3 border rounded border-gray-200 dark:border-gray-600">
+                            <legend class="px-1 text-sm font-bold text-gray-900 dark:text-white">Adresses et guidage hors ligne</legend>
+                            <p class="text-xs text-gray-600 dark:text-gray-400 mb-2">
+                                Rangés dans le même fichier, pour chercher une adresse ou un lieu et tracer un itinéraire
+                                dans CadoTour sans connexion, sur la zone du fichier.
+                            </p>
+                            <div class="flex items-start gap-2">
+                                <input type="checkbox" id="creator-offline-addr" class="mt-1">
+                                <label for="creator-offline-addr" class="text-sm text-gray-700 dark:text-gray-300">
+                                    <span class="font-bold">Adresses</span> — numéros et rues de la zone
+                                    (Base Adresse Nationale, quelques Mo pour une ville).
+                                </label>
+                            </div>
+                            <div id="creator-offline-addr-opts" class="hidden ml-6 mt-1 text-sm">
+                                <label for="creator-offline-addr-source" class="text-gray-700 dark:text-gray-300">Source :</label>
+                                <select id="creator-offline-addr-source" class="input-field px-2 py-1 border rounded dark:bg-gray-700 dark:text-white">
+                                    <option value="ban">Base Adresse Nationale, téléchargée par département</option>
+                                    <option value="file">Fichier BAN déjà téléchargé (adresses-XX.csv ou .csv.gz)</option>
+                                    <option value="osm">OpenStreetMap (hors de France)</option>
+                                </select>
+                                <input type="file" id="creator-offline-addr-file" accept=".csv,.gz" multiple class="hidden mt-1 block text-xs">
+                            </div>
+                            <div class="flex items-start gap-2 mt-2">
+                                <input type="checkbox" id="creator-offline-places" class="mt-1">
+                                <label for="creator-offline-places" class="text-sm text-gray-700 dark:text-gray-300">
+                                    <span class="font-bold">Lieux nommés</span> — villes, hameaux, mairies, gares,
+                                    écoles, hôpitaux… (OpenStreetMap).
+                                </label>
+                            </div>
+                            <div class="flex items-start gap-2 mt-2">
+                                <input type="checkbox" id="creator-offline-roads" class="mt-1">
+                                <label for="creator-offline-roads" class="text-sm text-gray-700 dark:text-gray-300">
+                                    <span class="font-bold">Réseau routier pour l'itinéraire</span> — rues, routes et
+                                    chemins avec leurs sens uniques, en voiture, à pied et à vélo (OpenStreetMap ;
+                                    zones jusqu'à 2 500 km²).
+                                </label>
+                            </div>
+                            <p id="creator-offline-note" class="hidden mt-2 text-xs font-semibold text-orange-600 dark:text-orange-400"></p>
+                        </fieldset>
 
                         <!-- Lignes de profondeur (isobathes), tracées sur les tuiles du fond aux zooms 11 et plus :
                              bloc rempli par renderIsobathOptions (utilities.js) -->

@@ -84,6 +84,17 @@ class JobSteps {
         this.render();
     }
 
+    // Échec d'une seule étape, qui n'empêche pas les autres (données facultatives).
+    failStep(id, note) {
+        const s = this.steps.get(id);
+        if (!s || s.state === 'done') return;
+        this.start(id);
+        s.state = 'error'; s.ms = Date.now() - s.t0;
+        if (note) s.note = note;
+        this.stopTimerIfIdle();
+        this.render();
+    }
+
     cancel() {
         for (const s of this.steps.values()) {
             if (s.state === 'running') { s.state = 'cancelled'; s.ms = Date.now() - s.t0; }
@@ -139,7 +150,7 @@ class JobSteps {
         }
         const states = [...this.steps.values()].map(s => s.state);
         this.footer.textContent = !this.t0 ? ''
-            : states.every(st => st === 'done') ? `Durée totale : ${jobFormatDuration(this.t1 - this.t0)}`
+            : states.every(st => st === 'done' || st === 'error') && states.includes('done') ? `Durée totale : ${jobFormatDuration(this.t1 - this.t0)}`
             : states.some(st => st === 'running' || st === 'pending') ? `Écoulé : ${jobFormatDuration(now - this.t0)}`
             : `Arrêté après ${jobFormatDuration(this.t1 - this.t0)}`;
     }

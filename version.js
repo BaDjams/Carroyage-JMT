@@ -1,12 +1,19 @@
 // version.js
 
 // Source unique de vérité pour la version de l'application.
-const APP_VERSION = '23.58';
+const APP_VERSION = '23.59';
 
 // Une ligne courte par changement, telle que l'utilisateur la voit : ce qui change,
 // sans le pourquoi ni le comment. Guillemets doubles : les apostrophes françaises
 // s'écrivent telles quelles.
 const CHANGELOG = [
+  {
+    version: "23.59",
+    date: "2026-12-07",
+    changes: [
+      "Créer MBTiles : nouvelles options « Adresses et guidage hors ligne ». Le fichier peut emporter les adresses de la zone (Base Adresse Nationale, téléchargée par département, ou un export BAN choisi sur le poste ; OpenStreetMap hors de France), les lieux nommés (villes, mairies, gares…) et le réseau routier (sens uniques, voiture, à pied, à vélo ; zones jusqu'à 2 500 km²). CadoTour y cherche alors une adresse et y trace un itinéraire sans connexion",
+    ],
+  },
   {
     version: "23.58",
     date: "2026-12-03",
