@@ -83,3 +83,18 @@ CadoTour (même forme de flux retenu, même passage des flux Airbus OneAtlas par
 worker `airbus` de CadoTour), mais un flux est ici un FOND (famille « Flux WMTS »
 de `fonds.js`) : routes au choix par-dessus, carroyage et Créer MBTiles dessus.
 Tests : `node tools/test_wmts.mjs`, `node tools/test_wmts_browser.mjs`.
+
+## Adresses et réseau routier hors ligne comme CadoTour
+
+`offlineIndex.js` (tables d'adresses, de lieux et de réseau routier rangées dans le
+`.mbtiles` par Créer MBTiles, « Adresses et guidage hors ligne ») est une COPIE
+CONFORME de `offlineIndex.js` de CadoTour : même corps, à l'indentation près (script
+classique ici, module ES là-bas). Il se régénère depuis CadoTour
+(`node tools/test_offline_index.mjs --regenerer`), jamais à la main ; toute évolution
+du format (tables, colonnes, métadonnées `addr_index` / `road_graph`, normalisation,
+règles d'accès) se fait dans les deux dépôts, dans la même passe, avec une PR de
+chaque côté citant l'autre. CadoTour lit ces tables (`offlineAddresses.js`,
+`offlineRoutes.js`). `offlineData.js` réunit les données (BAN par département,
+Overpass). Tests : `node tools/test_offline_index.mjs`,
+`node tools/test_offline_index_browser.mjs <module-playwright>` (relit le fichier avec
+le code de CadoTour s'il est voisin).

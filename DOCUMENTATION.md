@@ -385,6 +385,25 @@ Interface Mode 3 (carte Leaflet + contrôles + barre de progression).
   tuiles du fond aux zooms 11 et plus, demandées en même temps que chaque tuile
   (`isobathTile`, cf. §7.9). Seules les tuiles qui portent une ligne sont
   ré-encodées, dans leur propre format ; les autres restent en passthrough.
+- Cadre « Adresses et guidage hors ligne » (`#creator-offline-addr`, `-places`, `-roads`) :
+  tables ajoutées au MÊME fichier, que CadoTour lit pour chercher une adresse ou un lieu et
+  tracer un itinéraire sans connexion. Format et écriture : `offlineIndex.js`, **copie
+  conforme** de celui de CadoTour (script classique ici, module ES là-bas), régénérée par
+  `node tools/test_offline_index.mjs --regenerer`, jamais à la main :
+  - adresses `addresses` + index de mots `address_words`, lieux `places` + `place_words`,
+    métadonnées `addr_index=1`, `addr_source`, `addr_date`, `addr_count`, `place_count` ;
+  - réseau routier `road_nodes` (carrefours et bouts de voie) et `road_edges` (tronçon de `a`
+    à `b` : longueur, classe `highway`, accès par mode et par sens, vitesse limite, nom,
+    tracé en polyline précision 6), métadonnées `road_graph=1`, `road_source`, `road_date` ;
+  - `offline_attribution` : les sources à citer (BAN, Licence Ouverte ; © contributeurs
+    OpenStreetMap, ODbL).
+  Données réunies par `offlineData.js` pendant le téléchargement des tuiles, écrites à
+  l'assemblage : adresses de la **Base Adresse Nationale** (départements de la zone lus dans
+  OpenStreetMap, export `adresses-XX.csv.gz` lu au fil de l'eau et réduit à la zone), d'un
+  export BAN choisi sur le poste, ou d'OpenStreetMap (hors de France, et en repli si la BAN ne
+  répond pas) ; lieux nommés et voies par l'API Overpass. Le réseau routier est refusé au-delà
+  de 2 500 km² (`OFFLINE_ROADS_MAX_KM2`). Un échec de ces données n'arrête pas le fichier :
+  l'étape passe en erreur et le bilan le dit. Test : `node tools/test_offline_index.mjs`.
 
 **Spécifique** : gestion projection EPSG:3395 pour Yandex (correction nécessaire), gestion QuadKey pour Bing.
 
