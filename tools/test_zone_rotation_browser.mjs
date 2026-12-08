@@ -80,6 +80,9 @@ try {
         return route.abort();
     });
     await page.goto(base, { waitUntil: 'load' });
+    // Fond aux tuiles codées choisi d'office : le premier lancement montre Google
+    // Satellite (v23.54), dont les tuiles sont ici transparentes.
+    await page.evaluate(() => fondsSet({ base: 'ign_ortho' }));
     await page.locator('button[data-mode="zone"]').click();
     await page.waitForFunction(() => window.zoneMap && typeof generateZonePNG === 'function');
     await page.evaluate(() => {
