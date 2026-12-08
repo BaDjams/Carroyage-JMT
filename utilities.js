@@ -899,20 +899,71 @@ function hideError() {
 // --- FONCTIONS DE DESSIN CADO PARTAGÉES ---
 // =======================================================================
 
+// TRANSPARENCE, TAILLE DU TEXTE ET DES ICÔNES DU CARROYAGE CADO SUR UNE IMAGE
+// Les options avancées valent pour l'image comme pour le KML et l'aperçu :
+// - Transparence : opacité des traits ; les étiquettes restent opaques, comme dans
+//   le KML et l'aperçu.
+// - Taille du texte : multiple de la valeur par défaut (1,2), qui donne la police de
+//   toujours, 75 % du côté d'une case. Une étiquette reste dans sa case : la police
+//   est réduite autant qu'il faut pour que la plus large (AA… au-delà de Z, numéros
+//   à deux ou trois chiffres), halo compris, n'empiète pas sur sa voisine.
+// - Taille des icônes : multiple de la valeur par défaut (1,5) pour la boussole et la
+//   croix du point de référence.
+const CADO_LABEL_SIZE_DEFAULT = 1.2;
+const CADO_ICON_SIZE_DEFAULT = 1.5;
+const CADO_LABEL_CELL_RATIO = 0.75; // police / côté de case, à la taille par défaut
+const CADO_LABEL_MAX_CELLS = 0.9;   // étendue maximale d'une étiquette, en cases
+
+// Rapport d'une option de taille à sa valeur par défaut ; 1 si elle manque.
+function cadoSizeFactor(value, defaultValue) {
+    const v = Number(value);
+    return (Number.isFinite(v) && v > 0) ? v / defaultValue : 1;
+}
+
+// Opacité des traits : 1 - transparence, bornée à [0, 1] ; 1 si elle manque.
+function cadoLineAlpha(config) {
+    const a = Number(config.colorOpacity);
+    return Number.isFinite(a) ? Math.min(1, Math.max(0, a)) : 1;
+}
+
+// Liseré des étiquettes : il suit l'épaisseur des traits, 3 px au moins.
+function cadoLabelHaloWidth(config) {
+    return Math.max(3, (config.lineWidth || 1) * 2.5);
+}
+
+// Police des étiquettes (px) : la taille demandée, réduite s'il le faut pour que
+// chaque étiquette, halo compris, tienne dans CADO_LABEL_MAX_CELLS case en largeur
+// comme en hauteur. Une même police pour toutes : les deux axes restent assortis.
+function cadoLabelFontSize(ctx, texts, cellPx, config) {
+    const wanted = cellPx * CADO_LABEL_CELL_RATIO * cadoSizeFactor(config.labelSize, CADO_LABEL_SIZE_DEFAULT);
+    if (!texts.length) return wanted;
+    const REF = 100;
+    ctx.font = `bold ${REF}px Arial`;
+    let widest = 0, tallest = 0;
+    for (const text of texts) {
+        const m = ctx.measureText(text);
+        widest = Math.max(widest, m.width / REF);
+        const h = (m.actualBoundingBoxAscent || 0) + (m.actualBoundingBoxDescent || 0);
+        tallest = Math.max(tallest, h > 0 ? h / REF : 0.75);
+    }
+    const room = cellPx * CADO_LABEL_MAX_CELLS - cadoLabelHaloWidth(config);
+    if (room <= 0) return 0;
+    const fits = Math.min(widest > 0 ? room / widest : Infinity, tallest > 0 ? room / tallest : Infinity);
+    return Math.min(wanted, fits);
+}
+
 function drawLabelWithOutline(ctx, text, x, y, config) {
     // Avec une encre (config.ink), l'étiquette prend la couleur de l'endroit qu'elle
     // recouvre et son liseré opposé ; sinon on garde le liseré choisi par nom de couleur.
     const inkColors = config.ink ? config.ink.labelColorsAt(x, y) : null;
     const darkColorsForWhiteOutline = ['black', 'red', 'blue', 'green', 'violet', 'brown'];
     const outlineColor = darkColorsForWhiteOutline.includes(config.colorName) ? 'white' : 'black';
-    
+
     ctx.strokeStyle = inkColors ? inkColors.halo : outlineColor;
-    
-    // CORRECTION : L'épaisseur de l'outline dépend de l'épaisseur du trait de grille.
-    // On s'assure d'un minimum de 3px pour la lisibilité, mais on augmente si la grille est épaisse (upscaling).
-    const baseLineWidth = config.lineWidth || 1;
-    ctx.lineWidth = Math.max(3, baseLineWidth * 2.5);
-    
+
+    // L'épaisseur du liseré suit celle des traits (cf. cadoLabelHaloWidth).
+    ctx.lineWidth = cadoLabelHaloWidth(config);
+
     ctx.strokeText(text, x, y);
     ctx.fillStyle = inkColors ? inkColors.fill : config.gridColor;
     ctx.fillText(text, x, y);
@@ -973,13 +1024,14 @@ function drawReferenceCross(ctx, latLonToPixels, config, cellWidthInPixels) {
     const refPointCoords = { lat: config.latitude, lon: config.longitude };
     const center = latLonToPixels(refPointCoords.lat, refPointCoords.lon);
     
-    // CORRECTION : La taille de la croix dépend de la largeur de la case (1/3).
-    // Si la largeur de case n'est pas dispo (cas rare), fallback à 20px * scale (approx).
-    const crossSize = cellWidthInPixels ? (cellWidthInPixels / 5) : 20;
+    // Branches d'un cinquième de case (20 px faute de case), à la taille des icônes
+    // (cf. CADO_ICON_SIZE_DEFAULT).
+    const iconFactor = cadoSizeFactor(config.iconSize, CADO_ICON_SIZE_DEFAULT);
+    const crossSize = (cellWidthInPixels ? (cellWidthInPixels / 5) : 20) * iconFactor;
 
     ctx.strokeStyle = '#FF0000';
-    // L'épaisseur de la croix est aussi proportionnelle à la grille pour rester visible
-    ctx.lineWidth = Math.max(3, (config.lineWidth || 1) * 2);
+    // L'épaisseur de la croix suit celle des traits et la taille des icônes.
+    ctx.lineWidth = Math.max(2, Math.max(3, (config.lineWidth || 1) * 2) * iconFactor);
 
     ctx.beginPath(); 
     ctx.moveTo(center.x, center.y - crossSize); 
@@ -1253,10 +1305,23 @@ function drawCompass(ctx, latLonToPixels, config, a1CornerCoords, cellWidthInPix
         : Math.min(config.startRow, config.endRow);
         
     const centerPoint = calculateAndRotatePoint(endColNum + 0.5, topRowNum + 0.5, config, a1Lat, a1Lon);
-    const center = latLonToPixels(centerPoint[1], centerPoint[0]);
-    
-    // Taille boussole standardisée
-    const radius = cellWidthInPixels * 0.4; 
+    const cellCenter = latLonToPixels(centerPoint[1], centerPoint[0]);
+
+    // Taille des icônes : la boussole (0,4 case de rayon au milieu de la case du coin
+    // nord-est, par défaut) grandit ou rapetisse depuis l'angle extérieur de la grille.
+    // Elle déborde ainsi autant, en proportion, dans la marge, et pas davantage.
+    const iconFactor = cadoSizeFactor(config.iconSize, CADO_ICON_SIZE_DEFAULT);
+    let center = cellCenter;
+    if (iconFactor !== 1) {
+        const northEdgeRow = (config.letteringDirection === 'ascending') ? getNextIndex(topRowNum) : topRowNum;
+        const cornerPoint = calculateAndRotatePoint(getNextIndex(endColNum), northEdgeRow, config, a1Lat, a1Lon);
+        const corner = latLonToPixels(cornerPoint[1], cornerPoint[0]);
+        center = {
+            x: corner.x + (cellCenter.x - corner.x) * iconFactor,
+            y: corner.y + (cellCenter.y - corner.y) * iconFactor,
+        };
+    }
+    const radius = cellWidthInPixels * 0.4 * iconFactor;
 
     ctx.save();
     ctx.translate(center.x, center.y);
@@ -1269,8 +1334,8 @@ function drawCompass(ctx, latLonToPixels, config, a1CornerCoords, cellWidthInPix
         const arrowLengthInMeters = config.scale * 2; 
         const northGeoPoint = { lat: centerPoint[1] + (arrowLengthInMeters / 111320), lon: centerPoint[0] };
         const northPixel = latLonToPixels(northGeoPoint.lat, northGeoPoint.lon);
-        const dx = northPixel.x - center.x;
-        const dy = northPixel.y - center.y;
+        const dx = northPixel.x - cellCenter.x;
+        const dy = northPixel.y - cellCenter.y;
         rotationAngle = Math.atan2(dy, dx) + (Math.PI / 2);
     }
 
@@ -1375,31 +1440,40 @@ function drawCadoElementsOnCanvas(ctx, config, latLonToPixels, a1CornerCoords) {
     if (colsToDraw.length === 0 || rowsToDraw.length === 0) return;
 
     // Encre du carroyage : couleur choisie, ou couleur adaptative lue sur le fond
-    // déjà dessiné. Les étiquettes la reprennent via config.ink.
-    const ink = createGridInk(ctx, config.gridColor, 1);
+    // déjà dessiné. Les étiquettes la reprennent via config.ink, opaques ; les traits
+    // prennent la transparence choisie (cf. cadoLineAlpha).
+    const ink = createGridInk(ctx, config.gridColor, cadoLineAlpha(config));
     config.ink = ink;
     ctx.lineWidth = config.lineWidth || 1;
     
     const colsForLines = [...colsToDraw, getNextIndex(colsToDraw[colsToDraw.length - 1])];
     const rowsForLines = [...rowsToDraw, getNextIndex(rowsToDraw[rowsToDraw.length - 1])];
 
+    const segments = [];
     colsForLines.forEach(colNum => {
         const startPoint = calculateAndRotatePoint(colNum, rowsForLines[0], config, a1Lat, a1Lon);
         const endPoint = calculateAndRotatePoint(colNum, rowsForLines[rowsForLines.length - 1], config, a1Lat, a1Lon);
-        const startPixels = latLonToPixels(startPoint[1], startPoint[0]);
-        const endPixels = latLonToPixels(endPoint[1], endPoint[0]);
-        ctx.strokeStyle = ink.strokeFor([startPixels, endPixels]);
-        ctx.beginPath(); ctx.moveTo(startPixels.x, startPixels.y); ctx.lineTo(endPixels.x, endPixels.y); ctx.stroke();
+        segments.push([latLonToPixels(startPoint[1], startPoint[0]), latLonToPixels(endPoint[1], endPoint[0])]);
     });
-
     rowsForLines.forEach(rowNum => {
         const startPoint = calculateAndRotatePoint(colsForLines[0], rowNum, config, a1Lat, a1Lon);
         const endPoint = calculateAndRotatePoint(colsForLines[colsForLines.length - 1], rowNum, config, a1Lat, a1Lon);
-        const startPixels = latLonToPixels(startPoint[1], startPoint[0]);
-        const endPixels = latLonToPixels(endPoint[1], endPoint[0]);
-        ctx.strokeStyle = ink.strokeFor([startPixels, endPixels]);
-        ctx.beginPath(); ctx.moveTo(startPixels.x, startPixels.y); ctx.lineTo(endPixels.x, endPixels.y); ctx.stroke();
+        segments.push([latLonToPixels(startPoint[1], startPoint[0]), latLonToPixels(endPoint[1], endPoint[0])]);
     });
+    if (ink.adaptive) {
+        // Couleur adaptative : un dégradé propre à chaque trait.
+        for (const [a, b] of segments) {
+            ctx.strokeStyle = ink.strokeFor([a, b]);
+            ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        }
+    } else {
+        // Couleur fixe : un seul tracé, pour qu'un trait transparent ne fonce pas
+        // aux croisements, où il se superposerait à lui-même.
+        ctx.strokeStyle = ink.strokeFor();
+        ctx.beginPath();
+        for (const [a, b] of segments) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
+        ctx.stroke();
+    }
     
     // Calcul taille de case pour les échelles
     const geo_A1_center = calculateAndRotatePoint(startColNum + 0.5, startRowNum + 0.5, config, a1Lat, a1Lon);
@@ -1408,7 +1482,11 @@ function drawCadoElementsOnCanvas(ctx, config, latLonToPixels, a1CornerCoords) {
     const px_B1_center = latLonToPixels(geo_B1_center[1], geo_B1_center[0]);
     const cellWidthInPixels = Math.hypot(px_B1_center.x - px_A1_center.x, px_B1_center.y - px_A1_center.y);
     
-    const labelFontSize = cellWidthInPixels * 0.75;
+    // Textes des étiquettes, pour une police qui les fasse toutes tenir dans leur case.
+    const colLabel = (i) => config.swapAxes ? i.toString() : numberToLetter(i);
+    const rowLabel = (i) => config.swapAxes ? numberToLetter(i) : i.toString();
+    const labelFontSize = cadoLabelFontSize(ctx,
+        [...colsToDraw.map(colLabel), ...rowsToDraw.map(rowLabel)], cellWidthInPixels, config);
     if (labelFontSize > 5) {
         ctx.font = `bold ${labelFontSize}px Arial`;
         ctx.textAlign = 'center';
@@ -1418,18 +1496,14 @@ function drawCadoElementsOnCanvas(ctx, config, latLonToPixels, a1CornerCoords) {
         for (const i of colsToDraw) {
             const labelPoint = calculateAndRotatePoint(i + 0.5, startRowNum - 0.5, config, a1Lat, a1Lon);
             const labelPixels = latLonToPixels(labelPoint[1], labelPoint[0]);
-            // Si swapAxes est vrai, on dessine des chiffres en horizontal
-            const text = config.swapAxes ? i.toString() : numberToLetter(i);
-            drawLabelWithOutline(ctx, text, labelPixels.x, labelPixels.y, config);
+            drawLabelWithOutline(ctx, colLabel(i), labelPixels.x, labelPixels.y, config);
         }
 
         // Dessin des labels lignes (Axe Vertical)
         for (const i of rowsToDraw) {
             const labelPoint = calculateAndRotatePoint(startColNum - 0.5, i + 0.5, config, a1Lat, a1Lon);
             const labelPixels = latLonToPixels(labelPoint[1], labelPoint[0]);
-            // Si swapAxes est vrai, on dessine des lettres en vertical
-            const text = config.swapAxes ? numberToLetter(i) : i.toString();
-            drawLabelWithOutline(ctx, text, labelPixels.x, labelPixels.y, config);
+            drawLabelWithOutline(ctx, rowLabel(i), labelPixels.x, labelPixels.y, config);
         }
 
         // Double entrée : labels sur les côtés opposés (haut + droite)
@@ -1439,14 +1513,12 @@ function drawCadoElementsOnCanvas(ctx, config, latLonToPixels, a1CornerCoords) {
             for (const i of colsToDraw) {
                 const labelPoint = calculateAndRotatePoint(i + 0.5, lastRow + 0.5, config, a1Lat, a1Lon);
                 const labelPixels = latLonToPixels(labelPoint[1], labelPoint[0]);
-                const text = config.swapAxes ? i.toString() : numberToLetter(i);
-                drawLabelWithOutline(ctx, text, labelPixels.x, labelPixels.y, config);
+                drawLabelWithOutline(ctx, colLabel(i), labelPixels.x, labelPixels.y, config);
             }
             for (const i of rowsToDraw) {
                 const labelPoint = calculateAndRotatePoint(lastCol + 0.5, i + 0.5, config, a1Lat, a1Lon);
                 const labelPixels = latLonToPixels(labelPoint[1], labelPoint[0]);
-                const text = config.swapAxes ? numberToLetter(i) : i.toString();
-                drawLabelWithOutline(ctx, text, labelPixels.x, labelPixels.y, config);
+                drawLabelWithOutline(ctx, rowLabel(i), labelPixels.x, labelPixels.y, config);
             }
         }
     }

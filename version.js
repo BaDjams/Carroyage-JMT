@@ -1,12 +1,19 @@
 // version.js
 
 // Source unique de vérité pour la version de l'application.
-const APP_VERSION = '23.60';
+const APP_VERSION = '23.61';
 
 // Une ligne courte par changement, telle que l'utilisateur la voit : ce qui change,
 // sans le pourquoi ni le comment. Guillemets doubles : les apostrophes françaises
 // s'écrivent telles quelles.
 const CHANGELOG = [
+  {
+    version: "23.61",
+    date: "2026-12-08",
+    changes: [
+      "Carroyage rapide, Générer l'image : la transparence, la taille du texte et la taille des icônes des options avancées sont prises en compte dans l'image comme dans l'aperçu. Les étiquettes à deux lettres (AA, AB… au-delà de Z) ne se chevauchent plus : le texte est réduit pour tenir dans sa colonne",
+    ],
+  },
   {
     version: "23.60",
     date: "2026-12-07",

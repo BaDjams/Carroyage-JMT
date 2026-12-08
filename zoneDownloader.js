@@ -626,8 +626,10 @@ function zoneCadoCommonConfig(scale, direction, swapAxes) {
         gridNameBase: document.getElementById("zone-title").value || "Carroyage CADO",
         gridName: document.getElementById("zone-title").value || "Carroyage CADO", 
         deviation: 0,
-        labelSize: 1.2,
-        iconSize: 1.0,
+        // Tailles par défaut du carroyage rapide : texte et boussole de toujours
+        // (cf. cadoLabelFontSize, drawCompass).
+        labelSize: CADO_LABEL_SIZE_DEFAULT,
+        iconSize: CADO_ICON_SIZE_DEFAULT,
         includeGrid: true, includePoints: true,
         swapAxes: swapAxes,
         doubleEntry: document.getElementById('zone-cado-double-entry')?.checked || false,

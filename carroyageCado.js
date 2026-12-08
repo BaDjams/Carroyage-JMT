@@ -50,11 +50,15 @@ function updateCadoGridPreview() {
         const rowsForLines = [...rowsToDraw, getNextIndex(rowsToDraw[rowsToDraw.length - 1])];
         const colsForLines = [...colsToDraw, getNextIndex(colsToDraw[colsToDraw.length - 1])];
 
+        // Taille du texte (options avancées) : 11 px à la valeur par défaut. Étiquette
+        // centrée sur le milieu de sa case, comme sur l'image (AA, AB… compris).
+        const labelPx = Math.round(11 * cadoSizeFactor(config.labelSize, CADO_LABEL_SIZE_DEFAULT) * 10) / 10;
         const makeLabel = (text, lat, lon) => {
             const icon = L.divIcon({
                 className: '',
-                html: `<div style="color:${color};font-weight:bold;font-size:11px;white-space:nowrap;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #000;">${text}</div>`,
-                iconAnchor: [8, 6]
+                html: `<div style="position:absolute;transform:translate(-50%,-50%);color:${color};font-weight:bold;font-size:${labelPx}px;white-space:nowrap;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #000;">${text}</div>`,
+                iconSize: [0, 0],
+                iconAnchor: [0, 0]
             });
             return L.marker([lat, lon], { icon, interactive: false });
         };
