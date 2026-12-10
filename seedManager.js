@@ -359,33 +359,73 @@ function rcDecodeWith(text, alphabet) {
     return p;
 }
 
-// Accepte un code seul, ou un nom de fichier entier : on prend ce qui suit « code= ».
-// Lève une erreur au message lisible si le code est faux.
-function decodeRecreationCode(input) {
-    let s = String(input ?? '').trim();
+// Épure une saisie avant de la lire : un code seul, ou un nom de fichier entier (on prend
+// ce qui suit « code= », extension retirée). Retire espaces (insécables comprises),
+// caractères invisibles, guillemets et ponctuation autour du code ; ramène en ASCII
+// les caractères pleine chasse et les tirets typographiques (‐ ‑ – — −) qu'un
+// traitement de texte ou un téléphone met à la place de « - ».
+function rcScrub(input) {
+    let s = String(input ?? '').normalize('NFKC');
     const at = s.toLowerCase().lastIndexOf('code=');
-    if (at >= 0) s = s.slice(at + 5).replace(/\.[a-z0-9]{2,5}$/i, '');
-    s = s.replace(/\s+/g, '');
+    if (at >= 0) s = s.slice(at + 5).replace(/\.[a-z0-9]{2,5}\s*$/i, '');
+    return s.replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, '-')
+        .replace(/[\s\u200B-\u200D\u2060\uFEFF]+/g, '')
+        .replace(/^["'`«»“”„‘’‚.,;:!?()[\]{}]+|["'`«»“”„‘’‚.,;:!?()[\]{}]+$/g, '');
+}
+
+// Lit une saisie : l'épure (rcScrub), la convertit, puis la décode. Rend les paramètres
+// et le code propre — en base32, majuscules groupées par 4 comme à l'écriture —, que
+// l'interface remet dans le champ. Lève une erreur au message lisible si le code est faux.
+function rcReadCode(input) {
+    const s = rcScrub(input);
     if (!s) throw new Error("Saisissez d'abord un code de recréation.");
 
-    // base32 : casse indifférente, tirets de groupement ignorés, O lu 0, I et L lus 1.
+    // base32 : majuscules, minuscules ou les deux, tirets de groupement facultatifs,
+    // O lu 0, I et L lus 1 ; converti en majuscules sans tirets avant d'être décodé.
     const asBase32 = s.toUpperCase().replace(/-/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
-    // Casse mêlée : base64 seulement. Un code base32 se tape d'une seule casse ; relire
-    // en base32 un code base64 mal recopié (sans ses « - », en majuscules) en ferait
-    // parfois un autre code valide — une faute ne serait plus repérée. Même règle dans
-    // CadoTour (gridRecreation.js).
-    // i, l, o ne comptent pas : base32 les relit 1, 1, 0, et on les tape sans y penser.
-    const mixedCase = /[a-hjkmnp-z]/.test(s) && /[A-HJKMNP-Z]/.test(s);
-    const tries = mixedCase ? [['base64', s]]
-        : /[a-z_]/.test(s)
-            ? [['base64', s], ['base32', asBase32]]
-            : [['base32', asBase32], ['base64', s]];
-    let firstError = null;
+    // Quelle lecture ? La casse en décide, d'après les suites de lettres d'une même
+    // casse (i, l, o ne comptent pas : base32 les relit 1, 1, 0, et on les tape sans y
+    // penser) :
+    //   - une seule casse : base32, le code qu'on tape à la main, en majuscules comme en
+    //     minuscules, puis base64. Relu d'abord en base64, un code base32 juste tapé en
+    //     minuscules sans ses tirets donnait une autre grille environ une fois sur 1 000.
+    //     S'il a la forme d'un code base32 mais pas son contrôle, c'est un code base32 mal
+    //     recopié : il n'est pas relu en base64, où il passerait parfois pour valide ;
+    //   - deux à quatre suites : base64, puis base32 — un code base32 dont le clavier du
+    //     téléphone a mis la première lettre en majuscule, ou tapé en partie en
+    //     verrouillage majuscule ;
+    //   - au-delà : base64 seulement. C'est un code copié-collé ; relu en base32, un code
+    //     base64 mal recopié passerait parfois pour un autre code valide. Un code base64
+    //     garde sa casse et ses « - », qui en font partie.
+    // Même règle dans CadoTour (gridRecreation.js).
+    const caseRuns = (s.replace(/[^a-hjkmnp-zA-HJKMNP-Z]/g, '').match(/[a-z]+|[A-Z]+/g) || []).length;
+    const tries = caseRuns <= 1 ? [['base32', asBase32], ['base64', s]]
+        : caseRuns <= 4 ? [['base64', s], ['base32', asBase32]]
+            : [['base64', s]];
+    const errors = [];
     for (const [alphabet, text] of tries) {
-        try { return rcDecodeWith(text, alphabet); }
-        catch (e) { firstError = firstError || e; }
+        try {
+            const params = rcDecodeWith(text, alphabet);
+            return { params, code: alphabet === 'base32' ? text.match(/.{1,4}/g).join('-') : text };
+        } catch (e) {
+            errors.push(e);
+            if (caseRuns <= 1 && e.message === RC_ERR_TYPO) break;
+        }
     }
-    throw firstError;
+    // Le message le plus parlant : la faute de frappe, sinon celui d'une lecture dont
+    // tous les caractères sont connus, sinon le premier.
+    throw errors.find(e => e.message === RC_ERR_TYPO)
+        || errors.find(e => !/caractère « /.test(e.message)) || errors[0];
+}
+
+// Paramètres d'un code saisi (cf. rcReadCode).
+function decodeRecreationCode(input) {
+    return rcReadCode(input).params;
+}
+
+// Code saisi, épuré et converti : celui qui est décodé, à remettre dans le champ.
+function cleanRecreationCode(input) {
+    return rcReadCode(input).code;
 }
 
 // ----------------------------------------------------------------

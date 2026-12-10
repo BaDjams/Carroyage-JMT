@@ -1,12 +1,19 @@
 // version.js
 
 // Source unique de vérité pour la version de l'application.
-const APP_VERSION = '23.61';
+const APP_VERSION = '23.62';
 
 // Une ligne courte par changement, telle que l'utilisateur la voit : ce qui change,
 // sans le pourquoi ni le comment. Guillemets doubles : les apostrophes françaises
 // s'écrivent telles quelles.
 const CHANGELOG = [
+  {
+    version: "23.62",
+    date: "2026-12-10",
+    changes: [
+      "Code de recréation : il se tape en majuscules, en minuscules ou les deux, avec ou sans ses tirets ou espaces. La saisie est nettoyée avant d'être lue, et le champ montre ensuite le code propre, en majuscules. Un code dont le clavier du téléphone avait mis la première lettre en majuscule était refusé, et un code tapé en minuscules sans ses tirets donnait parfois une autre grille",
+    ],
+  },
   {
     version: "23.61",
     date: "2026-12-08",

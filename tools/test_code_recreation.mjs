@@ -12,9 +12,9 @@ vm.createContext(ctx);
 const util = fs.readFileSync('utilities.js', 'utf8');
 vm.runInContext(util.slice(util.indexOf('function letterToNumber'), util.indexOf('// --- LOGIQUE DE GRILLE PARTAGÉE')), ctx);
 vm.runInContext(fs.readFileSync('seedManager.js', 'utf8'), ctx);
-const { encodeRecreationCode: encode, decodeRecreationCode: decode, RC_ALPHABETS,
+const { encodeRecreationCode: encode, decodeRecreationCode: decode, cleanRecreationCode: clean, RC_ALPHABETS,
     blobWithRecreationCode, readRecreationCodeFromFile, gridScaleProblem, roundGridScale, RC_MAX_SCALE } = vm.runInContext(
-    '({ encodeRecreationCode, decodeRecreationCode, RC_ALPHABETS, blobWithRecreationCode, readRecreationCodeFromFile, gridScaleProblem, roundGridScale, RC_MAX_SCALE })', ctx);
+    '({ encodeRecreationCode, decodeRecreationCode, cleanRecreationCode, RC_ALPHABETS, blobWithRecreationCode, readRecreationCodeFromFile, gridScaleProblem, roundGridScale, RC_MAX_SCALE })', ctx);
 
 let passed = 0, failed = 0;
 function test(name, cond, detail = '') {
@@ -70,6 +70,60 @@ for (const alphabet of ['base32', 'base64']) {
 
 const b32 = encode(CASES[0], 'base32');
 test('base32 en minuscules, O pour 0', decode(b32.toLowerCase().replace(/0/g, 'o')).scale === 100);
+
+// Saisie d'un code base32 : majuscules, minuscules ou les deux, tirets facultatifs.
+{
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const readAs = (text) => { try { return decode(text); } catch (e) { return null; } };
+    const typed = (code) => {
+        const lower = code.toLowerCase();
+        const flat = code.replace(/-/g, '');
+        const capFirst = (s) => s.replace(/[a-z]/, x => x.toUpperCase());
+        const capsLock = (s) => s.slice(0, 6) + s.slice(6, 13).toUpperCase() + s.slice(13);
+        return {
+            'majuscules': code, 'minuscules': lower, 'sans tirets': flat, 'minuscules sans tirets': flat.toLowerCase(),
+            'espaces': code.replace(/-/g, ' '), 'première lettre en majuscule (téléphone)': capFirst(lower),
+            'première lettre en majuscule, sans tirets': capFirst(flat.toLowerCase()),
+            'verrouillage majuscule en cours de saisie': capFirst(capsLock(flat.toLowerCase())),
+            'minuscules au milieu': flat.slice(0, 8) + flat.slice(8, 15).toLowerCase() + flat.slice(15),
+        };
+    };
+    CASES.forEach((c, i) => {
+        const code = encode(c, 'base32');
+        const ref = decode(code);
+        const bad = Object.entries(typed(code)).filter(([, text]) => !same(readAs(text), ref)).map(([k]) => k);
+        test(`base32 n°${i + 1} : toute casse, tirets facultatifs`, bad.length === 0, bad.join(', '));
+    });
+    // Relu d'abord en base64, ce code tapé en minuscules sans ses tirets donnait une zone.
+    const grid = { kind: 'cado', lat: 36.9173, lon: -27.08306, pivot: 'origin', scale: 1016.5, startCol: 1, endCol: 26,
+        startRow: 1, endRow: 26, direction: 'ascending', swapAxes: true, doubleEntry: true, deviation: 44.6, zoom: null };
+    test('code base32 en minuscules sans tirets : la grille, pas une zone lue en base64',
+        encode(grid, 'base32') === 'XWGK-AT4H-TMYC-HHG0-3Z35-G6'
+        && same(decode('xwgkat4htmychhg03z35g6'), decode('XWGK-AT4H-TMYC-HHG0-3Z35-G6')));
+    // Le même, mal recopié : refusé, jamais relu en base64.
+    test('code base32 faux, d\'une seule casse : refusé', throws('xwgkat4htmychhg03z36g6') && throws('XWGKAT4HTMYCHHG03Z36G6'));
+    // Saisie épurée et convertie avant le décodage : le champ reçoit le code propre.
+    const canon = 'XWGK-AT4H-TMYC-HHG0-3Z35-G6';
+    const dirty = {
+        'minuscules sans tirets': 'xwgkat4htmychhg03z35g6',
+        'première lettre en majuscule': 'Xwgk-at4h-tmyc-hhg0-3z35-g6',
+        'tirets typographiques': 'XWGK–AT4H—TMYC‑HHG0−3Z35‐G6',
+        'espaces insécables et invisibles': '\u00a0XWGK\u00a0AT4H\u200bTMYC HHG0 3Z35 G6\ufeff',
+        'pleine chasse': 'ＸＷＧＫ－ＡＴ４Ｈ－ＴＭＹＣ－ＨＨＧ０－３Ｚ３５－Ｇ６',
+        'guillemets et point final': '« xwgk-at4h-tmyc-hhgo-3z35-g6 ».',
+        'O pour 0': 'XWGK-AT4H-TMYC-HHGO-3Z35-G6',
+        'nom de fichier': 'Carte_Z26_code=xwgk-at4h-tmyc-hhg0-3z35-g6.png',
+    };
+    const notClean = Object.entries(dirty).filter(([, text]) => { try { return clean(text) !== canon; } catch (e) { return true; } });
+    test('saisie épurée et convertie : code propre en majuscules, groupé par 4', notClean.length === 0,
+        notClean.map(([k]) => k).join(', '));
+    test('code propre : décodé comme la saisie', Object.values(dirty).every(t => same(decode(t), decode(canon))));
+    test('code base64 : rendu tel quel, casse et « - » gardés',
+        [CASES[0], CASES[3], CASES[5]].every(c => clean(` « ${encode(c, 'base64')} » `) === encode(c, 'base64')));
+    // Code base64 : copié-collé tel quel, ses « - » sont des caractères du code.
+    const b64 = encode(CASES[5], 'base64');
+    test('code base64 copié-collé : relu', same(decode(b64), decode(encode(CASES[5], 'base32'))));
+}
 test('nom de fichier entier', decode(`Carte_100m_center_Z26_black_code=${b32}.jpg`).endRow === 26);
 test('nom de fichier base64', Math.abs(decode(`Carte_code=${encode(CASES[0], 'base64')}.png`).lat - 48.856614) < 1e-9);
 // Version 3 : échelle au demi-mètre (bit du demi-mètre après les 16 bits de mètres).
