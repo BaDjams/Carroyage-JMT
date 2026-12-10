@@ -1814,9 +1814,17 @@
                 el.classList.add(isError ? 'text-red-600' : 'text-green-700');
             }
 
+            // Saisie épurée et convertie avant d'être décodée (cleanRecreationCode) : le
+            // champ montre le code tel qu'il est lu — majuscules, groupes de 4 en base32.
+            function cleanRecreationCodeField(prefix) {
+                const input = document.getElementById(`${prefix}-recreation-code`);
+                input.value = cleanRecreationCode(input.value);
+                return input.value;
+            }
+
             function applyQuickRecreationCode() {
                 try {
-                    const g = quickGridFromCode(decodeRecreationCode(document.getElementById('cado-recreation-code').value));
+                    const g = quickGridFromCode(decodeRecreationCode(cleanRecreationCodeField('cado')));
                     applyQuickGridSettings(g);
                     handleCadoMapClick({ latlng: L.latLng(g.lat, g.lon) });
                     updateAllFromDecimal(g.lat, g.lon);
@@ -1832,7 +1840,7 @@
 
             function applyZoneRecreationCode() {
                 try {
-                    const z = zoneFrameFromCode(decodeRecreationCode(document.getElementById('zone-recreation-code').value));
+                    const z = zoneFrameFromCode(decodeRecreationCode(cleanRecreationCodeField('zone')));
                     // La rotation bloque le déplacement de la carte : remise à zéro le temps de la placer.
                     const devInput = document.getElementById('zone-deviation');
                     if (devInput && parseFloat(devInput.value) !== 0) {

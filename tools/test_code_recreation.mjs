@@ -12,9 +12,9 @@ vm.createContext(ctx);
 const util = fs.readFileSync('utilities.js', 'utf8');
 vm.runInContext(util.slice(util.indexOf('function letterToNumber'), util.indexOf('// --- LOGIQUE DE GRILLE PARTAGÉE')), ctx);
 vm.runInContext(fs.readFileSync('seedManager.js', 'utf8'), ctx);
-const { encodeRecreationCode: encode, decodeRecreationCode: decode, RC_ALPHABETS,
+const { encodeRecreationCode: encode, decodeRecreationCode: decode, cleanRecreationCode: clean, RC_ALPHABETS,
     blobWithRecreationCode, readRecreationCodeFromFile, gridScaleProblem, roundGridScale, RC_MAX_SCALE } = vm.runInContext(
-    '({ encodeRecreationCode, decodeRecreationCode, RC_ALPHABETS, blobWithRecreationCode, readRecreationCodeFromFile, gridScaleProblem, roundGridScale, RC_MAX_SCALE })', ctx);
+    '({ encodeRecreationCode, decodeRecreationCode, cleanRecreationCode, RC_ALPHABETS, blobWithRecreationCode, readRecreationCodeFromFile, gridScaleProblem, roundGridScale, RC_MAX_SCALE })', ctx);
 
 let passed = 0, failed = 0;
 function test(name, cond, detail = '') {
@@ -102,6 +102,24 @@ test('base32 en minuscules, O pour 0', decode(b32.toLowerCase().replace(/0/g, 'o
         && same(decode('xwgkat4htmychhg03z35g6'), decode('XWGK-AT4H-TMYC-HHG0-3Z35-G6')));
     // Le même, mal recopié : refusé, jamais relu en base64.
     test('code base32 faux, d\'une seule casse : refusé', throws('xwgkat4htmychhg03z36g6') && throws('XWGKAT4HTMYCHHG03Z36G6'));
+    // Saisie épurée et convertie avant le décodage : le champ reçoit le code propre.
+    const canon = 'XWGK-AT4H-TMYC-HHG0-3Z35-G6';
+    const dirty = {
+        'minuscules sans tirets': 'xwgkat4htmychhg03z35g6',
+        'première lettre en majuscule': 'Xwgk-at4h-tmyc-hhg0-3z35-g6',
+        'tirets typographiques': 'XWGK–AT4H—TMYC‑HHG0−3Z35‐G6',
+        'espaces insécables et invisibles': '\u00a0XWGK\u00a0AT4H\u200bTMYC HHG0 3Z35 G6\ufeff',
+        'pleine chasse': 'ＸＷＧＫ－ＡＴ４Ｈ－ＴＭＹＣ－ＨＨＧ０－３Ｚ３５－Ｇ６',
+        'guillemets et point final': '« xwgk-at4h-tmyc-hhgo-3z35-g6 ».',
+        'O pour 0': 'XWGK-AT4H-TMYC-HHGO-3Z35-G6',
+        'nom de fichier': 'Carte_Z26_code=xwgk-at4h-tmyc-hhg0-3z35-g6.png',
+    };
+    const notClean = Object.entries(dirty).filter(([, text]) => { try { return clean(text) !== canon; } catch (e) { return true; } });
+    test('saisie épurée et convertie : code propre en majuscules, groupé par 4', notClean.length === 0,
+        notClean.map(([k]) => k).join(', '));
+    test('code propre : décodé comme la saisie', Object.values(dirty).every(t => same(decode(t), decode(canon))));
+    test('code base64 : rendu tel quel, casse et « - » gardés',
+        [CASES[0], CASES[3], CASES[5]].every(c => clean(` « ${encode(c, 'base64')} » `) === encode(c, 'base64')));
     // Code base64 : copié-collé tel quel, ses « - » sont des caractères du code.
     const b64 = encode(CASES[5], 'base64');
     test('code base64 copié-collé : relu', same(decode(b64), decode(encode(CASES[5], 'base32'))));

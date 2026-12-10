@@ -26,8 +26,12 @@ de `utilities.js` ici ; `gridRecreation.js` et `roundDeviation` / `MAX_SCALE` de
   { cols, rows } (demi-cases), A1 = centre − `gridCenterOffsetCells` ici,
   `centerOffsetCells` dans CadoTour ; valeur 7 du champ grille du code (bornes
   libres + écart sur 2 × 8 bits), 31 caractères base32 au plus ;
-- décodage (depuis Carroyage-JMT v23.62 et CadoTour 1.53.878) : base32 en
-  majuscules, minuscules ou les deux, tirets facultatifs. La lecture suit le
+- décodage (depuis Carroyage-JMT v23.62 et CadoTour 1.53.878) : la saisie est
+  d'abord épurée (`rcScrub` : NFKC, tirets typographiques ramenés à « - »,
+  espaces et caractères invisibles retirés, guillemets et ponctuation autour
+  ôtés), puis convertie et décodée ; `cleanRecreationCode` rend le code propre
+  (base32 en majuscules groupées par 4, base64 tel quel), que le champ affiche.
+  Base32 en majuscules, minuscules ou les deux, tirets facultatifs. La lecture suit le
   nombre de suites de lettres d'une même casse (hors i, l, o) : 1 → base32 puis
   base64, mais une faute de contrôle en base32 (`RC_ERR_TYPO`) n'est jamais relue
   en base64 ; 2 à 4 (majuscule mise d'office par un téléphone, verrouillage

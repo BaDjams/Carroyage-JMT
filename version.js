@@ -11,7 +11,7 @@ const CHANGELOG = [
     version: "23.62",
     date: "2026-12-10",
     changes: [
-      "Code de recréation : il se tape en majuscules, en minuscules ou les deux, avec ou sans ses tirets. Un code dont le clavier du téléphone avait mis la première lettre en majuscule était refusé, et un code tapé en minuscules sans ses tirets donnait parfois une autre grille",
+      "Code de recréation : il se tape en majuscules, en minuscules ou les deux, avec ou sans ses tirets ou espaces. La saisie est nettoyée avant d'être lue, et le champ montre ensuite le code propre, en majuscules. Un code dont le clavier du téléphone avait mis la première lettre en majuscule était refusé, et un code tapé en minuscules sans ses tirets donnait parfois une autre grille",
     ],
   },
   {
