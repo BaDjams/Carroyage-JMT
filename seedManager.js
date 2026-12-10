@@ -368,24 +368,39 @@ function decodeRecreationCode(input) {
     s = s.replace(/\s+/g, '');
     if (!s) throw new Error("Saisissez d'abord un code de recréation.");
 
-    // base32 : casse indifférente, tirets de groupement ignorés, O lu 0, I et L lus 1.
+    // base32 : majuscules, minuscules ou les deux, tirets de groupement facultatifs,
+    // O lu 0, I et L lus 1.
     const asBase32 = s.toUpperCase().replace(/-/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
-    // Casse mêlée : base64 seulement. Un code base32 se tape d'une seule casse ; relire
-    // en base32 un code base64 mal recopié (sans ses « - », en majuscules) en ferait
-    // parfois un autre code valide — une faute ne serait plus repérée. Même règle dans
-    // CadoTour (gridRecreation.js).
-    // i, l, o ne comptent pas : base32 les relit 1, 1, 0, et on les tape sans y penser.
-    const mixedCase = /[a-hjkmnp-z]/.test(s) && /[A-HJKMNP-Z]/.test(s);
-    const tries = mixedCase ? [['base64', s]]
-        : /[a-z_]/.test(s)
-            ? [['base64', s], ['base32', asBase32]]
-            : [['base32', asBase32], ['base64', s]];
-    let firstError = null;
+    // Quelle lecture ? La casse en décide, d'après les suites de lettres d'une même
+    // casse (i, l, o ne comptent pas : base32 les relit 1, 1, 0, et on les tape sans y
+    // penser) :
+    //   - une seule casse : base32, le code qu'on tape à la main, en majuscules comme en
+    //     minuscules, puis base64. Relu d'abord en base64, un code base32 juste tapé en
+    //     minuscules sans ses tirets donnait une autre grille environ une fois sur 1 000.
+    //     S'il a la forme d'un code base32 mais pas son contrôle, c'est un code base32 mal
+    //     recopié : il n'est pas relu en base64, où il passerait parfois pour valide ;
+    //   - deux à quatre suites : base64, puis base32 — un code base32 dont le clavier du
+    //     téléphone a mis la première lettre en majuscule, ou tapé en partie en
+    //     verrouillage majuscule ;
+    //   - au-delà : base64 seulement. C'est un code copié-collé ; relu en base32, un code
+    //     base64 mal recopié passerait parfois pour un autre code valide.
+    // Même règle dans CadoTour (gridRecreation.js).
+    const caseRuns = (s.replace(/[^a-hjkmnp-zA-HJKMNP-Z]/g, '').match(/[a-z]+|[A-Z]+/g) || []).length;
+    const tries = caseRuns <= 1 ? [['base32', asBase32], ['base64', s]]
+        : caseRuns <= 4 ? [['base64', s], ['base32', asBase32]]
+            : [['base64', s]];
+    const errors = [];
     for (const [alphabet, text] of tries) {
         try { return rcDecodeWith(text, alphabet); }
-        catch (e) { firstError = firstError || e; }
+        catch (e) {
+            errors.push(e);
+            if (caseRuns <= 1 && e.message === RC_ERR_TYPO) break;
+        }
     }
-    throw firstError;
+    // Le message le plus parlant : la faute de frappe, sinon celui d'une lecture dont
+    // tous les caractères sont connus, sinon le premier.
+    throw errors.find(e => e.message === RC_ERR_TYPO)
+        || errors.find(e => !/caractère « /.test(e.message)) || errors[0];
 }
 
 // ----------------------------------------------------------------

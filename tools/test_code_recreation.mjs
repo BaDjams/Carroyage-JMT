@@ -70,6 +70,42 @@ for (const alphabet of ['base32', 'base64']) {
 
 const b32 = encode(CASES[0], 'base32');
 test('base32 en minuscules, O pour 0', decode(b32.toLowerCase().replace(/0/g, 'o')).scale === 100);
+
+// Saisie d'un code base32 : majuscules, minuscules ou les deux, tirets facultatifs.
+{
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const readAs = (text) => { try { return decode(text); } catch (e) { return null; } };
+    const typed = (code) => {
+        const lower = code.toLowerCase();
+        const flat = code.replace(/-/g, '');
+        const capFirst = (s) => s.replace(/[a-z]/, x => x.toUpperCase());
+        const capsLock = (s) => s.slice(0, 6) + s.slice(6, 13).toUpperCase() + s.slice(13);
+        return {
+            'majuscules': code, 'minuscules': lower, 'sans tirets': flat, 'minuscules sans tirets': flat.toLowerCase(),
+            'espaces': code.replace(/-/g, ' '), 'première lettre en majuscule (téléphone)': capFirst(lower),
+            'première lettre en majuscule, sans tirets': capFirst(flat.toLowerCase()),
+            'verrouillage majuscule en cours de saisie': capFirst(capsLock(flat.toLowerCase())),
+            'minuscules au milieu': flat.slice(0, 8) + flat.slice(8, 15).toLowerCase() + flat.slice(15),
+        };
+    };
+    CASES.forEach((c, i) => {
+        const code = encode(c, 'base32');
+        const ref = decode(code);
+        const bad = Object.entries(typed(code)).filter(([, text]) => !same(readAs(text), ref)).map(([k]) => k);
+        test(`base32 n°${i + 1} : toute casse, tirets facultatifs`, bad.length === 0, bad.join(', '));
+    });
+    // Relu d'abord en base64, ce code tapé en minuscules sans ses tirets donnait une zone.
+    const grid = { kind: 'cado', lat: 36.9173, lon: -27.08306, pivot: 'origin', scale: 1016.5, startCol: 1, endCol: 26,
+        startRow: 1, endRow: 26, direction: 'ascending', swapAxes: true, doubleEntry: true, deviation: 44.6, zoom: null };
+    test('code base32 en minuscules sans tirets : la grille, pas une zone lue en base64',
+        encode(grid, 'base32') === 'XWGK-AT4H-TMYC-HHG0-3Z35-G6'
+        && same(decode('xwgkat4htmychhg03z35g6'), decode('XWGK-AT4H-TMYC-HHG0-3Z35-G6')));
+    // Le même, mal recopié : refusé, jamais relu en base64.
+    test('code base32 faux, d\'une seule casse : refusé', throws('xwgkat4htmychhg03z36g6') && throws('XWGKAT4HTMYCHHG03Z36G6'));
+    // Code base64 : copié-collé tel quel, ses « - » sont des caractères du code.
+    const b64 = encode(CASES[5], 'base64');
+    test('code base64 copié-collé : relu', same(decode(b64), decode(encode(CASES[5], 'base32'))));
+}
 test('nom de fichier entier', decode(`Carte_100m_center_Z26_black_code=${b32}.jpg`).endRow === 26);
 test('nom de fichier base64', Math.abs(decode(`Carte_code=${encode(CASES[0], 'base64')}.png`).lat - 48.856614) < 1e-9);
 // Version 3 : échelle au demi-mètre (bit du demi-mètre après les 16 bits de mètres).
