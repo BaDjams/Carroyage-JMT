@@ -6,8 +6,9 @@
 //   vérifié : sur ce carroyage UTM épars, le WebP est plus lourd (cf. utilities.js).
 // - Créer MBTiles : selon le format choisi, une tuile déjà au bon format est
 //   gardée octet pour octet, une tuile PNG passe en WebP sans perte, une photo
-//   en WebP avec perte ; « format d'origine » ne touche à rien, et une couche
-//   composée y est rangée en WebP.
+//   reçue en JPEG reste en JPEG en WebP (la recompresser l'alourdit et la
+//   dégrade) ; « format d'origine » ne touche à rien, et une couche composée y
+//   est rangée en WebP.
 // Tuiles servies par le parcours : aucune requête ne sort.
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -154,11 +155,11 @@ try {
         }
         return out;
     });
-    // Format imposé WebP : la carte passe SANS perte, la photo avec perte, la tuile
-    // déjà en WebP reste octet pour octet.
+    // Format imposé WebP : la carte passe SANS perte, la photo reçue en JPEG reste
+    // en JPEG octet pour octet (et le fichier se dit JPEG), la tuile déjà en WebP
+    // reste octet pour octet.
     assert.deepEqual([essais['webp/carte'].format, essais['webp/carte'].meta, essais['webp/carte'].ecart], ['webp', 'webp', 0]);
-    assert.deepEqual([essais['webp/photo'].format, essais['webp/photo'].memesOctets], ['webp', false]);
-    assert.ok(essais['webp/photo'].ecart > 0 && essais['webp/photo'].ecart < 64, JSON.stringify(essais['webp/photo']));
+    assert.deepEqual([essais['webp/photo'].format, essais['webp/photo'].memesOctets, essais['webp/photo'].meta], ['jpg', true, 'jpg']);
     assert.deepEqual([essais['webp/deja'].format, essais['webp/deja'].memesOctets], ['webp', true]);
     // Format d'origine : rien n'est touché ; une couche composée est rangée en WebP.
     assert.deepEqual([essais['origine/carte'].format, essais['origine/carte'].memesOctets, essais['origine/carte'].meta], ['png', true, 'png']);

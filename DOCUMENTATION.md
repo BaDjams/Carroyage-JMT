@@ -379,7 +379,9 @@ Interface Mode 3 (carte Leaflet + contrôles + barre de progression).
   si le navigateur sait l'écrire), **format d'origine**, **JPEG** ou **PNG**. Format
   imposé : une tuile reçue déjà dans ce format est gardée octet pour octet ; les autres
   sont ré-encodées — en WebP sans perte celles venues en PNG (cartes, textes), avec
-  perte (qualité 0,92) les photos. Format d'origine : passthrough des couches simples ;
+  perte (qualité 0,92) les photos composées. En WebP, une photo d'une couche simple
+  reçue en JPEG reste en JPEG, octet pour octet : la recompresser l'alourdit et la
+  dégrade (même règle dans CadoTiles). Format d'origine : passthrough des couches simples ;
   les couches composées (plusieurs sources, Yandex) sont rangées en WebP, en JPEG si le
   navigateur ne sait pas écrire le WebP. Le relief (`terrain_tiles`) reste en PNG.
   Test : `node tools/test_mbtiles_webp_browser.mjs <module-playwright>`.

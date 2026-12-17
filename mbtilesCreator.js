@@ -39,7 +39,9 @@ const TILE_SIZE_ESTIMATE_KB = 15;     // estimation JPEG q0.85 (~12 Ko/tuile obs
 //   tuiles dans ce format. Une tuile reçue déjà dans ce format est gardée octet
 //   pour octet (aucune perte de génération) ; les autres sont ré-encodées — en
 //   WebP sans perte celles venues en PNG (cartes, textes), avec perte les photos
-//   (cf. encodeTileBlob, utilities.js) ;
+//   (cf. encodeTileBlob, utilities.js). Exception : en WebP, une photo d'une
+//   couche simple reçue en JPEG reste en JPEG (la recompresser l'alourdit et la
+//   dégrade ; même règle dans CadoTiles) ;
 // - 'origine' : chaque tuile d'une couche simple stockée telle que le serveur
 //   l'envoie (passthrough). Les couches COMPOSÉES (plusieurs sources, ou Yandex
 //   reprojeté), qu'il faut de toute façon ré-encoder, le sont en WebP — en JPEG
@@ -921,7 +923,16 @@ class MbtilesJob {
             // Seules les tuiles qui portent des isobathes, ou qui ne sont pas au
             // format choisi, sont ré-encodées ; les autres gardent l'octet près
             // du serveur.
-            const target = this.outputFormat === 'origine' ? null : this.outputFormat;
+            let target = this.outputFormat === 'origine' ? null : this.outputFormat;
+            // WebP imposé, photo reçue en JPEG : elle reste en JPEG. La recompresser
+            // l'alourdit et la dégrade (mesuré par CadoTiles : 499 Mo au lieu de
+            // 339 pour une zone Google Satellite). Une tuile portant des isobathes
+            // est alors redessinée en JPEG, pour ne pas mêler les formats.
+            if (target === 'webp' && raw
+                && this._sniffFormat(new Uint8Array(await raw.slice(0, 16).arrayBuffer())) === 'jpg') {
+                target = 'jpg';
+                this.tileFormat = 'jpg';
+            }
             return (drawIso || target) ? this._redraw(raw, drawIso, target) : raw;
         }
 
