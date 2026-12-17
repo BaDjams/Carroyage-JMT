@@ -1,12 +1,19 @@
 // version.js
 
 // Source unique de vérité pour la version de l'application.
-const APP_VERSION = '23.62';
+const APP_VERSION = '23.63';
 
 // Une ligne courte par changement, telle que l'utilisateur la voit : ce qui change,
 // sans le pourquoi ni le comment. Guillemets doubles : les apostrophes françaises
 // s'écrivent telles quelles.
 const CHANGELOG = [
+  {
+    version: "23.63",
+    date: "2026-12-17",
+    changes: [
+      "Créer MBTiles en WebP : une photo aérienne reçue en JPEG (Google Satellite, Ortho IGN…) était recompressée en WebP, ce qui rendait le fichier plus lourd (499 Mo au lieu de 339 pour une même zone) et l'image plus dégradée. Elle reste désormais en JPEG, telle que le serveur l'envoie ; les cartes passent toujours en WebP sans perte",
+    ],
+  },
   {
     version: "23.62",
     date: "2026-12-10",
