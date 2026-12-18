@@ -7,3 +7,6 @@ __pycache__/
 # Images satellite locales (sources volumineuses)
 /IMAGE_SAT/
 /IMAGES_SAT/
+
+# Exports MBTiles locaux de test
+/GENERATED MBTILES/
