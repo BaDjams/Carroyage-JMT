@@ -112,6 +112,7 @@ async function ftmOpenJpeg2000(file, companions, { epsgText = '', bandsText = ''
         const proj = proj4(def, ftmProjDefinition(3857)), Pi = ftmInvert(P);
         const src = {
             kind: 'jp2', name: file.name, needsPoints: false, unit: 'px', affine: false, epsg, P, excludeBlack,
+            lossy: ftmJp2Lossy(new Uint8Array(await file.slice(0, 1 << 16).arrayBuffer())),
             width: info.width, height: info.height, users: 0, retired: false,
             toMerc(x, y) { return proj.forward(ftmApply(P, x, y)); },
             mercToSource(X, Y) { return ftmApply(Pi, ...proj.inverse([X, Y])); },
@@ -179,6 +180,7 @@ async function ftmOpenJp2Mosaic(group, options) {
         return {
             kind: 'jp2', name: sources.map(s => s.name).join(' + '), needsPoints: false, unit: 'px', affine: false,
             epsg: first.epsg, width: layout.width, height: layout.height, excludeBlack: options.excludeBlack,
+            lossy: sources.some(s => s.lossy),
             sources, layout,
             toMerc(x, y) { return first.toMerc(x + layout.x0, y + layout.y0); },
             mercToSource(X, Y) { const p = first.mercToSource(X, Y); return [p[0] - layout.x0, p[1] - layout.y0]; },

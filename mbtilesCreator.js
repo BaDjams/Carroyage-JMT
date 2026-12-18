@@ -34,23 +34,22 @@ const OPFS_BROWSER_LINKS = [
 ];
 const TILE_SIZE_ESTIMATE_KB = 15;     // estimation JPEG q0.85 (~12 Ko/tuile observé)
 
-// Format des tuiles du fond (choix « Format des tuiles », #creator-tile-format) :
-// - 'webp' (conseillé, si le navigateur sait l'écrire), 'jpg', 'png' : toutes les
-//   tuiles dans ce format. Une tuile reçue déjà dans ce format est gardée octet
-//   pour octet (aucune perte de génération) ; les autres sont ré-encodées — en
-//   WebP sans perte celles venues en PNG (cartes, textes), avec perte les photos
-//   (cf. encodeTileBlob, utilities.js). Exception : en WebP, une photo d'une
-//   couche simple reçue en JPEG reste en JPEG (la recompresser l'alourdit et la
-//   dégrade ; même règle dans CadoTiles) ;
-// - 'origine' : chaque tuile d'une couche simple stockée telle que le serveur
-//   l'envoie (passthrough). Les couches COMPOSÉES (plusieurs sources, ou Yandex
-//   reprojeté), qu'il faut de toute façon ré-encoder, le sont en WebP — en JPEG
-//   si le navigateur ne sait pas écrire le WebP.
+// Format des tuiles du fond : il ne se choisit pas, le meilleur selon la source
+// (mêmes règles que CadoTiles ; lu par CadoTour et AlpineQuest 2.2.8) :
+// - couche simple : chaque tuile telle que le serveur l'envoie (passthrough) si
+//   elle est en JPEG ou en WebP (recompresser une photo l'alourdit et la
+//   dégrade : 499 Mo au lieu de 339 pour une zone Google Satellite) ; une tuile
+//   reçue en PNG (carte, textes) passe en WebP SANS perte (mêmes pixels) ;
+// - couches COMPOSÉES (plusieurs sources, ou Yandex reprojeté) : WebP avec
+//   perte si une photo y entre (JPEG, WebP avec perte : isPhotoBytes),
+//   sans perte sinon (cartes et surcouches : le WebP avec perte bave sur les
+//   traits fins).
+// Sans WebP dans le navigateur : PNG gardé, composées en JPEG.
 // Le relief (MNT, table terrain_tiles) reste toujours en PNG Terrarium d'origine.
 const TILE_QUALITY = 0.92;            // ré-encodage avec perte : qualité élevée pour
                                       // rester au plus près de l'ortho d'origine
 const TILE_BG      = '#ffffff';       // fond pour les zones transparentes (JPEG only)
-const CREATOR_TILE_FORMATS = ['webp', 'origine', 'jpg', 'png'];
+
 
 // Relief 3D hors-ligne (MNT) — source mondiale "Terrarium" (Mapzen/AWS Open Data
 // Terrain Tiles), la même que celle utilisée en ligne par la vue 3D de CadoTour.
@@ -228,7 +227,6 @@ function initCreatorMode() {
     creatorMap.on('zoomend', updateZoomDisplay);
     updateZoomDisplay();
 
-    populateCreatorTileFormats();
     generateZoomCheckboxes(creatorMaxZoom);
     setupCreatorAddressSearch();
 
@@ -267,16 +265,6 @@ window.initCreatorMode = initCreatorMode;
 
 // --- UI HELPERS ---
 
-// Options du format des tuiles ; WebP en tête (conseillé) quand le navigateur sait
-// l'écrire, sinon le format d'origine.
-function populateCreatorTileFormats() {
-    const select = document.getElementById('creator-tile-format');
-    if (!select || select.options.length) return;
-    if (canEncodeWebp()) select.append(new Option('WebP (léger, conseillé)', 'webp'));
-    select.append(new Option("Format d'origine (sans recompression)", 'origine'),
-        new Option('JPEG (photos, sans transparence)', 'jpg'),
-        new Option('PNG (sans perte, plus lourd)', 'png'));
-}
 
 function generateZoomCheckboxes(maxZoom) {
     const container = document.getElementById('creator-zoom-grid');
@@ -586,7 +574,7 @@ function getTileRange(bounds, zoom) {
 // --- JOB MANAGEMENT ---
 
 class MbtilesJob {
-    constructor(id, bounds, zooms, layerConfig, filename, includeMnt = false, isobaths = null, outputFormat = 'origine', zone = null, offline = null) {
+    constructor(id, bounds, zooms, layerConfig, filename, includeMnt = false, isobaths = null, zone = null, offline = null) {
         // Adresses, lieux et réseau routier pour la recherche et l'itinéraire hors
         // ligne de CadoTour (readOfflineOptions, offlineData.js) ; null : aucun.
         // Téléchargés pendant les tuiles, écrits à l'assemblage (offlineIndex.js).
@@ -620,22 +608,16 @@ class MbtilesJob {
         this.useOPFS = false;
         this.opfsDir = null;
 
-        // Format des tuiles (cf. CREATOR_TILE_FORMATS en tête de fichier), et
-        // format écrit dans les métadonnées MBTiles :
-        // - imposé ('webp', 'jpg', 'png') : celui-là ;
-        // - 'origine', multi-couches OU Yandex (reprojection toujours par canvas,
-        //   même mono-couche) : celui du ré-encodage (composeFormat) ;
-        // - 'origine', mono-couche sans Yandex : null = passthrough natif,
-        //   détecté sur les octets reçus.
-        const webp = canEncodeWebp();
-        this.outputFormat = CREATOR_TILE_FORMATS.includes(outputFormat) && (outputFormat !== 'webp' || webp)
-            ? outputFormat : 'origine';
-        this.composeFormat = this.outputFormat !== 'origine' ? this.outputFormat : (webp ? 'webp' : 'jpg');
+        // Format des tuiles (cf. en tête de fichier), et format écrit dans les
+        // métadonnées MBTiles : celui du ré-encodage (composeFormat) pour des
+        // couches composées ou Yandex (reprojection toujours par canvas, même
+        // mono-couche) ; sinon celui de la première tuile écrite.
+        this.webp = canEncodeWebp();
+        this.composeFormat = this.webp ? 'webp' : 'jpg';
         // Yandex et cache ArcGIS hors Web Mercator : reprojetés par canvas.
         const hasYandexLayer = layerConfig.layers.some(layerNeedsCanvas);
         const composite = layerConfig.layers.length > 1 || hasYandexLayer;
-        this.tileFormat = this.outputFormat !== 'origine' ? this.outputFormat
-            : composite ? this.composeFormat : null;
+        this.tileFormat = composite ? this.composeFormat : null;
 
         this.totalTiles = this.computeTotalTiles();
         this.createUI();
@@ -851,7 +833,7 @@ class MbtilesJob {
     // Dessine une couche Yandex reprojetée sur le canvas de la tuile (1-2
     // bandes assemblées au pixel près) → true si au moins une bande a pu être
     // dessinée. Chargement des sources en parallèle, dessin nord→sud ensuite.
-    async _drawYandexLayer(canvas, ctx, layer, tile, stats = this.tileStats) {
+    async _drawYandexLayer(canvas, ctx, layer, tile, stats = this.tileStats, seen = null) {
         const bands = this._yandexBands(layer, tile);
         // Reprises d'une tuile refusée ou sans réponse (loadExportTile, utilities.js).
         const imgs = await Promise.all(bands.map(b => loadExportTile(b.url, { stats, offshore: stats?.tileBounds })));
@@ -864,7 +846,7 @@ class MbtilesJob {
             // d'anticrénelage aux frontières fractionnaires (la bande suivante,
             // opaque, repeint par-dessus).
             const over = (i < bands.length - 1) ? 1 : 0;
-            try { ctx.drawImage(img, 0, b.sy, img.width, b.sh, 0, b.dy, 256, b.dh + over); drawn++; }
+            try { ctx.drawImage(img, 0, b.sy, img.width, b.sh, 0, b.dy, 256, b.dh + over); drawn++; if (seen && img.photo) seen.photo = true; }
             catch { /* image cassée → bande ignorée, les autres continuent */ }
         }
         return drawn > 0;
@@ -909,31 +891,22 @@ class MbtilesJob {
             : null;
 
         // --- Cas mono-couche SANS Yandex : passthrough natif quand c'est possible ---
-        // On stocke l'octet pour octet ce que renvoie le serveur, dans son
-        // format d'origine (JPEG/PNG/WebP) — en mode « origine », ou quand il
-        // est déjà au format choisi. Évite la perte de génération d'un
-        // re-encodage canvas.toBlob() d'un JPEG en JPEG. Une couche Yandex
-        // DOIT toujours passer par le canvas : sa reprojection (1-2 bandes
-        // source) ne peut jamais être un simple octet-pour-octet.
+        // JPEG et WebP : l'octet pour octet que renvoie le serveur (aucune perte
+        // de génération) ; PNG : en WebP sans perte. Une tuile qui porte des
+        // isobathes est redessinée dans ce même format. Une couche Yandex DOIT
+        // toujours passer par le canvas : sa reprojection (1-2 bandes source) ne
+        // peut jamais être un simple octet-pour-octet.
         if (this.layerConfig.layers.length === 1 && !hasYandex) {
             const [raw, drawIso] = await Promise.all([
-                this._fetchRawTile(this._layerUrl(this.layerConfig.layers[0], tile), true, stats),
+                this._fetchRawTile(this._layerUrl(this.layerConfig.layers[0], tile), false, stats),
                 isoPromise,
             ]);
-            // Seules les tuiles qui portent des isobathes, ou qui ne sont pas au
-            // format choisi, sont ré-encodées ; les autres gardent l'octet près
-            // du serveur.
-            let target = this.outputFormat === 'origine' ? null : this.outputFormat;
-            // WebP imposé, photo reçue en JPEG : elle reste en JPEG. La recompresser
-            // l'alourdit et la dégrade (mesuré par CadoTiles : 499 Mo au lieu de
-            // 339 pour une zone Google Satellite). Une tuile portant des isobathes
-            // est alors redessinée en JPEG, pour ne pas mêler les formats.
-            if (target === 'webp' && raw
-                && this._sniffFormat(new Uint8Array(await raw.slice(0, 16).arrayBuffer())) === 'jpg') {
-                target = 'jpg';
-                this.tileFormat = 'jpg';
-            }
-            return (drawIso || target) ? this._redraw(raw, drawIso, target) : raw;
+            const src = raw ? this._sniffFormat(new Uint8Array(await raw.slice(0, 16).arrayBuffer())) : null;
+            const target = src === 'png' && this.webp ? 'webp'
+                : src || this.tileFormat || (this.webp ? 'webp' : 'png');
+            const out = (drawIso || target !== src) ? await this._redraw(raw, drawIso, target) : raw;
+            if (out && this.tileFormat === null) this.tileFormat = target;
+            return out;
         }
 
         // --- Cas multi-couches ou reprojection Yandex : composition sur canvas ---
@@ -949,25 +922,26 @@ class MbtilesJob {
             ctx.fillRect(0, 0, 256, 256);
         }
         let hasContent = false;
+        // Une photo entre-t-elle dans la tuile ? (avec perte si oui, sans sinon)
+        const seen = { photo: false };
         for (const layer of this.layerConfig.layers) {
             const ok = layer.type === 'yandex'
-                ? await this._drawYandexLayer(canvas, ctx, layer, tile, stats)
+                ? await this._drawYandexLayer(canvas, ctx, layer, tile, stats, seen)
                 : layer.type === 'arcgis-cache'
-                ? await agcDrawTile(layer, ctx, tile.z, tile.x, tile.y, 0, 0, this._agcLoad ??= agcImageCache(256))
-                : await this.fetchAndDrawLayer(this._layerUrl(layer, tile), canvas, ctx, stats);
+                ? await agcDrawTile(layer, ctx, tile.z, tile.x, tile.y, 0, 0, this._agcLoad ??= agcImageCache(256), seen)
+                : await this.fetchAndDrawLayer(this._layerUrl(layer, tile), canvas, ctx, stats, seen);
             if (ok) hasContent = true;
         }
         const drawIso = await isoPromise;
         if (drawIso) { drawIso(ctx); hasContent = true; }
         if (!hasContent) return null;
-        return encodeTileBlob(canvas, this.composeFormat, { quality: TILE_QUALITY });
+        return encodeTileBlob(canvas, this.composeFormat, { lossless: !seen.photo, quality: TILE_QUALITY });
     }
 
     // Redessine une tuile passthrough — pour y superposer les isobathes
-    // (drawIso), et/ou la ranger au format choisi (target). Sans format imposé,
-    // elle garde le sien (JPEG, PNG ou WebP), pour ne pas mêler les formats dans
-    // le fichier. Une tuile venue en PNG (carte, textes) passe en WebP SANS
-    // perte ; une photo, avec perte. Sans tuile de fond (mer vide chez certains
+    // (drawIso), et/ou la ranger au format voulu (target : WebP pour un PNG
+    // reçu). Une tuile venue en PNG (carte, textes), ou en WebP sans perte, le
+    // reste ; une photo, avec perte. Sans tuile de fond (mer vide chez certains
     // serveurs), les lignes sont posées sur un fond blanc (JPEG) ou transparent.
     async _redraw(raw, drawIso, target = null) {
         let src = this.tileFormat || 'png';
@@ -987,7 +961,7 @@ class MbtilesJob {
         if (fmt === 'jpg') { ctx.fillStyle = TILE_BG; ctx.fillRect(0, 0, 256, 256); }
         if (bitmap) { ctx.drawImage(bitmap, 0, 0, 256, 256); bitmap.close?.(); }
         drawIso?.(ctx);
-        return encodeTileBlob(canvas, fmt, { lossless: src === 'png', quality: TILE_QUALITY });
+        return encodeTileBlob(canvas, fmt, { lossless: src === 'png' || (src === 'webp' && !(await isPhotoBlob(raw))), quality: TILE_QUALITY });
     }
 
     // Références des isobathes, écrites avant le COMMIT (les sources réellement
@@ -1250,9 +1224,11 @@ class MbtilesJob {
     }
 
     // Reprises d'une tuile refusée ou sans réponse (loadExportTile, utilities.js).
-    async fetchAndDrawLayer(url, canvas, ctx, stats = this.tileStats) {
+    // `seen.photo` : levé si la tuile est une photo (avec perte à l'écriture).
+    async fetchAndDrawLayer(url, canvas, ctx, stats = this.tileStats, seen = null) {
         const img = await loadExportTile(url, { stats, offshore: stats?.tileBounds });
         if (img) ctx.drawImage(img, 0, 0, 256, 256);
+        if (img && seen && img.photo) seen.photo = true;
         return !!img;
     }
 
@@ -1439,7 +1415,7 @@ async function startMbtilesJob() {
     let filename = document.getElementById('creator-filename').value.trim();
     if (!filename) filename = `Carte_Offline_${Date.now()}`;
     const includeMnt = document.getElementById('creator-include-mnt')?.checked || false;
-    const outputFormat = document.getElementById('creator-tile-format')?.value || 'origine';
+
     let isobaths = null, offline = null;
     try {
         isobaths = readIsobathOptions('creator');
@@ -1452,7 +1428,7 @@ async function startMbtilesJob() {
     if (offline?.roads && offlineZoneAreaKm2(creatorBbox()) > OFFLINE_ROADS_MAX_KM2) offline.roads = false;   // refusé à l'écran (updateCreatorOffline)
     if (offline && !offline.addresses && !offline.places && !offline.roads) offline = null;
 
-    const job = new MbtilesJob(jobIdCounter++, currentCreatorBounds, zooms, layerConfig, filename, includeMnt, isobaths, outputFormat, currentCreatorZone, offline);
+    const job = new MbtilesJob(jobIdCounter++, currentCreatorBounds, zooms, layerConfig, filename, includeMnt, isobaths, currentCreatorZone, offline);
     activeJobs.push(job);
     job.start();
 }

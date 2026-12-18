@@ -55,11 +55,11 @@ try {
         const x = c.getContext('2d'); x.fillStyle = '#4a7'; x.fillRect(0, 0, 256, 256);
         return c.toDataURL('image/png').split(',')[1];
     }), 'base64');
-    // Source de tuiles du parcours ; zoom 15 seul, format d'origine.
+    // Source de tuiles du parcours ; zoom 15 seul.
     await page.evaluate(() => {
         MAP_LAYERS.push({ id: 'essai', name: 'Essai', maxZoom: 19, layers: [{ url: 'https://tuiles.test/{z}/{x}/{y}.png', type: 'xyz' }] });
         fondsSet({ base: 'essai', overlays: [] });
-        document.getElementById('creator-tile-format').value = 'origine';
+
         document.querySelectorAll('.zoom-checkbox-label').forEach(el => el.classList.toggle('checked', el.dataset.zoom === '15'));
     });
     const totalAffiche = () => page.evaluate(() => Number(document.getElementById('creator-total-tiles').textContent.replace(/\D/g, '')));

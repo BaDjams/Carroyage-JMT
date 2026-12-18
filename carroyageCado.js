@@ -472,7 +472,7 @@ async function generateGrid() {
                 // Pas d'UTM ni CFSI en Mode 1
                 fileBlob = await generateMbtilesProcess(config.gridName, false, false, true, bbox, baseZoom, window.userPOIs, manualCadoData,
                     'utm', false, recreationCode ? { code_recreation: recreationCode } : {},
-                    readMbtilesTileFormat('cado-mbtiles-format'));
+                    CARROYAGE_TILE_FORMAT);
                 fileName = `${config.gridName}.mbtiles`;
             } else {
                 throw new Error("Module MBTiles manquant (carroyageToMbtiles.js).");

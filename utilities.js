@@ -573,8 +573,28 @@ async function fetchExportTile(url, { count = true, stats: own = null, offshore 
     return null;
 }
 
+// Une photo : JPEG, ou WebP avec perte (morceau « VP8 », « VP8L » sans perte).
+// Ce qui en contient se recompose avec perte ; le reste (cartes, surcouches)
+// sans perte. Même règle que raster::is_photo de CadoTiles.
+function isPhotoBytes(b) {
+    if (b.length >= 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return true;
+    if (!(b.length >= 12 && String.fromCharCode(...b.subarray(8, 12)) === 'WEBP')) return false;
+    for (let i = 12; i + 8 <= b.length;) {
+        const id = String.fromCharCode(...b.subarray(i, i + 4));
+        if (id === 'VP8 ') return true;
+        if (id === 'VP8L') return false;
+        const size = (b[i + 4] | (b[i + 5] << 8) | (b[i + 6] << 16)) + b[i + 7] * 16777216;
+        i += 8 + size + (size & 1);
+    }
+    return false;
+}
+async function isPhotoBlob(blob) {
+    return isPhotoBytes(new Uint8Array(await blob.slice(0, 1 << 16).arrayBuffer()));
+}
+
 // Image décodée d'une tuile (même règles que fetchExportTile), ou null. Lue depuis
-// un Blob local : le canevas où on la dessine reste lisible.
+// un Blob local : le canevas où on la dessine reste lisible. `photo` : la tuile
+// est une photo (isPhotoBytes).
 async function loadExportTile(url, options) {
     const blob = await fetchExportTile(url, options);
     if (!blob) return null;
@@ -583,6 +603,7 @@ async function loadExportTile(url, options) {
         const img = new Image();
         img.src = src;
         await img.decode();
+        img.photo = await isPhotoBlob(blob);
         return img;
     } catch (e) {
         const stats = options?.stats || (options?.count !== false ? _exportTileStats : null);
@@ -1678,38 +1699,8 @@ function encodeTileBlob(canvas, format, { lossless = false, quality = 0.92 } = {
     return new Promise(r => canvas.toBlob(r, mime, q));
 }
 
-// Choix du format des tuiles du calque de carroyage (.mbtiles « overlay ») :
-// visible quand le format de fichier choisi est MBTiles ; PNG par défaut, que les
-// drones DJI lisent à coup sûr. WebP sans perte en option, lu par CadoTour et
-// Carroyage-JMT — sans gain de poids garanti : sur un carroyage UTM épars (traits
-// fins semi-transparents, tuiles presque vides), l'encodeur de Chromium le rend
-// même plus lourd que le PNG (mesuré : +47 %). Retenu d'une fois sur l'autre.
-const MBTILES_FORMAT_KEY = 'mbtilesOverlayFormat';
-function bindMbtilesTileFormat(radioName, rowId, selectId) {
-    const row = document.getElementById(rowId), select = document.getElementById(selectId);
-    if (!row || !select) return;
-    if (!canEncodeWebp()) select.querySelector('option[value="webp"]')?.remove();
-    try {
-        const saved = localStorage.getItem(MBTILES_FORMAT_KEY);
-        if (saved && select.querySelector(`option[value="${saved}"]`)) select.value = saved;
-    } catch (e) { /* stockage indisponible : PNG */ }
-    select.addEventListener('change', () => {
-        try { localStorage.setItem(MBTILES_FORMAT_KEY, select.value); } catch (e) { /* sans mémoire */ }
-    });
-    const update = () => {
-        const checked = document.querySelector(`input[name="${radioName}"]:checked`);
-        row.classList.toggle('hidden', checked?.value !== 'MBTILES');
-    };
-    document.querySelectorAll(`input[name="${radioName}"]`).forEach(r => r.addEventListener('change', update));
-    update();
-}
-function readMbtilesTileFormat(selectId) {
-    const v = document.getElementById(selectId)?.value;
-    return v === 'webp' && canEncodeWebp() ? 'webp' : 'png';
-}
-function _bindMbtilesTileFormats() {
-    bindMbtilesTileFormat('file-format', 'cado-mbtiles-format-row', 'cado-mbtiles-format');
-    bindMbtilesTileFormat('zone-file-format', 'zone-mbtiles-format-row', 'zone-mbtiles-format');
-}
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _bindMbtilesTileFormats);
-else _bindMbtilesTileFormats();
+// Calque de carroyage (.mbtiles « overlay ») : du dessin, toujours sans perte,
+// en PNG — le plus léger ici : sur un carroyage UTM épars (traits fins
+// semi-transparents, tuiles presque vides), le WebP sans perte de Chromium pèse
+// davantage (mesuré : 150 Ko au lieu de 102, tools/test_mbtiles_webp_browser.mjs).
+const CARROYAGE_TILE_FORMAT = 'png';

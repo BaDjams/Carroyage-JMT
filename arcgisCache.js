@@ -126,11 +126,13 @@ function agcImageCache(max = 128) {
 
 // Dessine la tuile XYZ (z, x, y) sur ctx, son coin haut gauche en (dx, dy).
 // Renvoie true si au moins une tuile du cache a été lue.
-async function agcDrawTile(layer, ctx, z, x, y, dx = 0, dy = 0, load = agcLoadImage) {
+// `seen.photo` : levé si l'une des tuiles lues est une photo (isPhotoBytes).
+async function agcDrawTile(layer, ctx, z, x, y, dx = 0, dy = 0, load = agcLoadImage, seen = null) {
     const plan = agcTilePlan(layer, z, x, y);
     if (!plan.tiles.length) return false;
     const images = await Promise.all(plan.tiles.map(t => load(t.url)));
     if (!images.some(Boolean)) return false;
+    if (seen && images.some(img => img?.photo)) seen.photo = true;
     const inter = document.createElement('canvas');
     inter.width = plan.width; inter.height = plan.height;
     const ictx = inter.getContext('2d');

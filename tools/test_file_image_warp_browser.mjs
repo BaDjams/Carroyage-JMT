@@ -134,11 +134,11 @@ try {
     });
     assert.deepEqual([jpegTif.w, jpegTif.h, jpegTif.compression], [tif.w, tif.h, 7]);
 
-    // ----- MBTiles PNG, zoom 18 seul -----
+    // ----- MBTiles, zoom 18 seul : image PNG → WebP sans perte -----
     await page.evaluate(() => openFileToMbtiles());
     await page.selectOption('#ftm-output', 'mbtiles');
     assert.equal(await page.locator('#ftm-zmin-wrap').isHidden(), false);
-    await page.selectOption('#ftm-format', 'png');
+    assert.equal(await page.locator('#ftm-format').isHidden(), true, 'MBTiles : pas de choix de format');
     await page.selectOption('#ftm-zmin', '18');
     await page.selectOption('#ftm-zmax', '18');
     await page.locator('#ftm-generate').click();
@@ -165,6 +165,7 @@ try {
     }, { W, H, controls, truth });
     assert.equal(mb.fname, 'assemblage-ice.mbtiles');
     assert.match(mb.meta.description, /recalé par 16 points d'appui \(déformable\)/);
+    assert.equal(mb.meta.format, 'webp');
     mb.controls.forEach((c, i) => close(c, [...colors[i], 255], 3, `MBTiles, point ${i + 1}`));
     close(mb.center, [255, 0, 255, 255], 3, 'MBTiles, disque central redressé');
 

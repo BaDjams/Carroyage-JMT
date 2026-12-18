@@ -14,7 +14,7 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const context = { Math, Error, Array, Object, Number, String, Map, Set, Infinity, JSON, Float64Array, Uint8ClampedArray };
+const context = { Math, Error, Array, Object, Number, String, Map, Set, Infinity, JSON, Float64Array, Uint8ClampedArray, Uint8Array };
 vm.createContext(context);
 vm.runInContext(readFileSync(`${ROOT}fileToMbtilesCore.js`, 'utf8') + `
 ;Object.assign(globalThis, { ftmLonLatToMerc, ftmMercToLonLat, ftmGroundResolution, ftmMercResolution,
@@ -25,7 +25,8 @@ vm.runInContext(readFileSync(`${ROOT}fileToMbtilesCore.js`, 'utf8') + `
   ftmSniffImage, ftmPrintScale, ftmGroupInputFiles, ftmParseWorldFile, ftmEpsgFromText,
   ftmParseTrackText, ftmCorridorPolygons, ftmTilesForZone, ftmJoinArrowHeads,
   ftmFitTpsPairs, ftmFitWarp, ftmWarpResiduals, ftmWarpGrid, ftmWarpSample, ftmIsPlainImage, ftmGeoTiffGrid,
-  ftmMinPoints, ftmPolygonBounds, ftmSplitSheetFiles, ftmCombineZoomSuggestions, ftmBoundsOverlap });`, context, { filename: 'fileToMbtilesCore.js' });
+  ftmMinPoints, ftmPolygonBounds, ftmSplitSheetFiles, ftmCombineZoomSuggestions, ftmBoundsOverlap,
+  ftmImageLossy, ftmJp2Lossy, ftmPdfScanned, FTM_TIFF_LOSSY });`, context, { filename: 'fileToMbtilesCore.js' });
 const C = context;
 const plain = x => JSON.parse(JSON.stringify(x));
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} ${a} ≠ ${b} (±${tol})`);
@@ -449,6 +450,27 @@ test('feuilles : fichiers choisis ensemble, zooms proposés, emprises', () => {
     assert.equal(C.ftmBoundsOverlap(box(0, 0, 10, 10), box(5, 5, 15, 15)), true);
     assert.equal(C.ftmBoundsOverlap(box(0, 0, 10, 10), box(10, 0, 20, 10)), false);
     assert.equal(C.ftmBoundsOverlap(box(0, 0, 10, 10), box(0, 11, 10, 20)), false);
+});
+
+test("Qualité d'une source : avec ou sans perte (comme source::lossy_file de CadoTiles)", () => {
+    const bytes = s => Uint8Array.from(s, c => c.charCodeAt(0));
+    // Image : JPEG avec perte ; PNG sans ; WebP selon son morceau (VP8 / VP8L).
+    assert.equal(C.ftmImageLossy(Uint8Array.of(0xFF, 0xD8, 0xFF, 0xE0)), true);
+    assert.equal(C.ftmImageLossy(Uint8Array.of(0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10)), false);
+    const webp = id => bytes(`RIFF\0\0\0\0WEBP${id}\x02\0\0\0xx`);
+    assert.equal(C.ftmImageLossy(webp('VP8 ')), true);
+    assert.equal(C.ftmImageLossy(webp('VP8L')), false);
+    // JPEG 2000 : ondelette 0 (9-7) avec perte, 1 (5-3) sans.
+    const jp2 = t => Uint8Array.from([0, 0, 0xFF, 0x52, ...new Array(11).fill(0), t, 0, 0]);
+    assert.equal(C.ftmJp2Lossy(jp2(0)), true);
+    assert.equal(C.ftmJp2Lossy(jp2(1)), false);
+    // PDF : un scan (grande image JPEG) ; un plan vectoriel avec un logo ; sans image.
+    const pdf = (w, h) => bytes(`%PDF-1.7\n5 0 obj\n<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /Filter /DCTDecode /Length 3 >>\nstream\nabc\nendstream\nendobj\n`);
+    assert.equal(C.ftmPdfScanned(pdf(4000, 3000)), true);
+    assert.equal(C.ftmPdfScanned(pdf(300, 120)), false);
+    assert.equal(C.ftmPdfScanned(bytes('%PDF-1.7\n1 0 obj\n<< /Length 9 >>\nstream\n0 0 m 9 9 l S\nendstream\n')), false);
+    // GeoTIFF : compressions avec perte.
+    assert.deepEqual(plain(C.FTM_TIFF_LOSSY), [6, 7, 34712, 50001]);
 });
 
 let failed = 0;

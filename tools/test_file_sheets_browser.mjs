@@ -177,11 +177,11 @@ try {
     }));
     for (const p of previews) assert.deepEqual(p, { shown: true, legend: 0, map: 255, frame: 0 });
 
-    // ---- Génération : MBTiles PNG, zoom 17 ----
+    // ---- Génération : MBTiles, zoom 17 (feuilles PNG : WebP sans perte) ----
     const generate = async (output = 'mbtiles') => {
         await page.evaluate(() => openFileToMbtiles());
         await page.selectOption('#ftm-output', output);
-        if (output === 'mbtiles') { await page.selectOption('#ftm-format', 'png'); await page.selectOption('#ftm-zmin', '17'); }
+        if (output === 'mbtiles') await page.selectOption('#ftm-zmin', '17');
         await page.selectOption('#ftm-zmax', '17');
         await page.locator('#ftm-generate').click();
         await page.waitForFunction(() => window.__saved || [...document.querySelectorAll('.ftm-job-message')].some(m => !m.hidden), null, { timeout: 120000 });

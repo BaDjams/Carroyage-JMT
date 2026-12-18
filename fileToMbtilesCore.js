@@ -834,6 +834,63 @@ function ftmSniffImage(b) {
     return null;
 }
 
+// ===== Qualité d'une source (même règle que source::lossy_file de CadoTiles) =====
+//
+// Déjà compressée avec perte (photo, scan en JPEG) ? Ses tuiles le seront aussi
+// (WebP avec perte) ; sinon (PDF vectoriel, PNG…) sans perte : la qualité de la
+// source, ni plus ni moins. Toute évolution se fait des deux côtés.
+
+// WebP : morceau « VP8 » avec perte, « VP8L » sans perte.
+function ftmWebpLossy(b) {
+    let i = 12;
+    while (i + 8 <= b.length) {
+        const id = String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]);
+        if (id === 'VP8 ') return true;
+        if (id === 'VP8L') return false;
+        const size = (b[i + 4] | (b[i + 5] << 8) | (b[i + 6] << 16)) + b[i + 7] * 16777216;
+        i += 8 + size + (size & 1);
+    }
+    return false;
+}
+
+// Image (premiers octets du fichier) : JPEG, ou WebP avec perte.
+function ftmImageLossy(b) {
+    const f = ftmSniffImage(b);
+    return f === 'jpg' || (f === 'webp' && ftmWebpLossy(b));
+}
+
+// GeoTIFF : compression JPEG (6, 7), JPEG 2000 (34712), WebP (50001).
+const FTM_TIFF_LOSSY = [6, 7, 34712, 50001];
+
+// JPEG 2000 (début du fichier) : ondelette du segment COD, 13 octets après son
+// marqueur — 0 = 9-7 irréversible (avec perte), 1 = 5-3 réversible. Sans COD
+// lisible : avec perte (orthophotos).
+function ftmJp2Lossy(b) {
+    for (let i = 0; i + 1 < b.length; i++) {
+        if (b[i] === 0xFF && b[i + 1] === 0x52) return i + 13 >= b.length || b[i + 13] === 0;
+    }
+    return true;
+}
+
+// PDF scanné : une image JPEG ou JPEG 2000 d'au moins un million de pixels (un
+// logo ne fait pas d'un plan vectoriel un scan). Le dictionnaire d'une image est
+// toujours écrit en clair : un flux ne va jamais dans un flux d'objets.
+function ftmPdfScanned(b) {
+    const pats = ['DCTDecode', 'JPXDecode'].map(s => [...s].map(c => c.charCodeAt(0)));
+    const at = (i, p) => p.every((c, k) => b[i + k] === c);
+    const text = (i, j) => String.fromCharCode(...b.subarray(Math.max(0, i), Math.min(b.length, j)));
+    for (let i = 0; i + 9 <= b.length; i++) {
+        if (b[i] !== 0x44 && b[i] !== 0x4A) continue;   // D, J
+        if (!pats.some(p => at(i, p))) continue;
+        const before = text(i - 2048, i), after = text(i, i + 2048);
+        const dict = before.slice(Math.max(0, before.lastIndexOf('<<'))) + after.slice(0, (after.indexOf('stream') + 1 || after.length + 1) - 1);
+        const w = Number(dict.match(/\/Width\s+(\d+)/)?.[1]), h = Number(dict.match(/\/Height\s+(\d+)/)?.[1]);
+        if (w * h >= 1e6) return true;
+        i += 8;
+    }
+    return false;
+}
+
 // « 1/2 500 » : échelle d'impression d'un PDF (1 pt = 0,352 8 mm) dont l'unité
 // vaut metersPerUnit mètres au sol.
 function ftmPrintScale(metersPerUnit) {
