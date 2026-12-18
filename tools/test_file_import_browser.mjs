@@ -132,7 +132,7 @@ try {
     await page.locator('[data-act="clear-zones"]').click();
     await page.locator('#ftm-mnt').check();
     await page.locator('#ftm-zmin').selectOption('16'); await page.locator('#ftm-zmax').selectOption('18');
-    await page.locator('#ftm-format').selectOption('png');
+
     await page.evaluate(() => {
         ftmSaveBytes = async data => { window.__output = data; };
         const run = FtmJob.prototype.run;

@@ -68,9 +68,11 @@ async function ftmLoadPdfJs() {
 async function ftmOpenPdf(file) {
     const pdfjs = await ftmLoadPdfJs();
     const data = new Uint8Array(await file.arrayBuffer());
+    // Avant pdf.js, qui peut céder les octets à son worker.
+    const lossy = ftmPdfScanned(data);
     const doc = await pdfjs.getDocument({ data, useSystemFonts: true }).promise;
     const src = {
-        kind: 'pdf', name: file.name, file, doc, pages: doc.numPages, page: null, pageNo: 1,
+        kind: 'pdf', name: file.name, file, doc, pages: doc.numPages, page: null, pageNo: 1, lossy,
         needsPoints: true, unit: 'pt', width: 0, height: 0, affine: true, T: null,
         async setPage(n) {
             this.pageNo = n;
@@ -161,6 +163,7 @@ async function ftmOpenImage(file) {
     const src = {
         ...FTM_POINT_SOURCE,
         kind: 'image', name: file.name, needsPoints: true, unit: 'px', affine: true, T: null, warp: null,
+        lossy: ftmImageLossy(new Uint8Array(await file.slice(0, 1 << 20).arrayBuffer())),
         width: bmp.width, height: bmp.height, users: 0, retired: false,
         render(ctx, M, w, h, options = {}) {
             const Mi = ftmInvert(M), [u0, v0, u1, v1] = options.region || [0, 0, w, h];
@@ -219,6 +222,7 @@ async function ftmOpenTiff(file) {
     const noData = image.getGDALNoData();
     const src = {
         kind: 'tiff', name: file.name, needsPoints: false, unit: 'px', affine: false, epsg,
+        lossy: FTM_TIFF_LOSSY.includes(Number(tag('Compression'))),
         width: image.getWidth(), height: image.getHeight(),
         toMerc(x, y) { const [cx, cy] = ftmApply(P, x, y); const r = fwd([cx, cy]); return [r[0], r[1]]; },
         mercToSource(X, Y) { const r = inv([X, Y]); return ftmApply(Pi, r[0], r[1]); },
@@ -951,12 +955,11 @@ function ftmSetOutput() {
     const st = ftmState, $ = st.$, tif = $('ftm-output').value === 'geotiff';
     const fmt = $('ftm-format'), was = fmt.value;
     fmt.replaceChildren();
+    // MBTiles : pas de choix, le format suit la qualité de chaque feuille
+    // (FtmJob.saveTile). GeoTIFF : compression au choix.
     if (tif) fmt.append(new Option('JPEG dans le TIFF (léger, conseillé)', 'geotiff-jpeg'), new Option('Sans compression (sans perte, lourd)', 'geotiff'));
-    else {
-        if (st.webp) fmt.append(new Option('WebP (léger, conseillé)', 'webp'));
-        fmt.append(new Option('PNG (sans perte)', 'png'), new Option('JPEG (photos, sans transparence)', 'jpg'));
-    }
     if ([...fmt.options].some(o => o.value === was)) fmt.value = was;
+    fmt.closest('label').hidden = !tif;
     $('ftm-zmin-wrap').hidden = tif;
     $('ftm-zoom-label').textContent = tif ? 'Pixel du zoom' : 'Zooms';
     $('ftm-mnt-wrap').hidden = tif;
@@ -1567,12 +1570,13 @@ function ftmUpdateEstimate() {
     const area = Math.min(polys.reduce((s, p) => s + ftmPolygonArea(p), 0), (b.x1 - b.x0) * (b.y1 - b.y0));
     const tileArea = (ftmMercResolution(zmax) * 256) ** 2;
     const approx = area / tileArea * 4 / 3;
-    const fmt = $('ftm-format').value, kb = fmt === 'png' ? 25 : fmt === 'jpg' ? 18 : 10;
+    // WebP : ≈ 10 Ko la tuile avec perte (scan), ≈ 20 Ko sans (dessin).
+    const kb = sheets.some(s => s.source?.lossy) ? 10 : 20;
     const tooMany = approx > FTM_MAX_TILES;
     const blocks = Math.ceil(area / tileArea / (FTM_BLOCK_TILES * FTM_BLOCK_TILES)) + sheets.length;
     $('ftm-estimate').innerHTML = `≈ <b>${ftmNum(Math.round(approx))}</b> tuiles, ≈ ${ftmNum(approx * kb / 1024, 0)} Mo · ${ftmNum(blocks)} rendus ${sheets.length > 1 ? `de ${sheets.length} feuilles` : 'du fichier'} au zoom ${zmax}.`
         + ($('ftm-mnt').checked ? '<br>Relief ajouté aux niveaux 0 à 12, dans le même MBTiles.' : '')
-        + (fmt === 'jpg' ? '<br>JPEG : les zones transparentes seront blanches. Choisir PNG ou WebP pour conserver la transparence.' : '')
+
         + (tooMany ? `<br><span class="ftm-warn">Trop de tuiles pour le navigateur (au-delà de ${ftmNum(FTM_MAX_TILES)}) : baissez le zoom maximal ou réduisez la zone.</span>` : '');
     $('ftm-generate').disabled = tooMany;
 }
@@ -1615,7 +1619,7 @@ function ftmStartJob() {
     });
     const job = new FtmJob({
         id: ftmJobCounter++, layers, polysMerc: layers.flatMap(l => l.polysMerc),
-        zmin: geotiff ? zmax : zmin, zmax, format: $('ftm-format').value, geotiff,
+        zmin: geotiff ? zmax : zmin, zmax, format: geotiff ? $('ftm-format').value : null, geotiff, webp: st.webp,
         name: ($('ftm-name').value || 'Plan').trim(), includeMnt: !geotiff && $('ftm-mnt').checked,
     });
     st.modal.hidden = true; document.body.classList.remove('ftm-open');
@@ -1818,7 +1822,7 @@ class FtmJob {
             for (const t of block.tiles) {
                 tctx.clearRect(0, 0, 256, 256);
                 tctx.drawImage(canvas, (t.x - block.x0) * 256, (t.y - block.y0) * 256, 256, 256, 0, 0, 256, 256);
-                await this.saveTile(this.zmax, t.x, t.y, tile, tctx);
+                await this.saveTile(this.zmax, t.x, t.y, tile, tctx, this.tileLossy(this.zmax, t.x, t.y));
                 this.steps.advance('render');
             }
             await new Promise(r => setTimeout(r, 0));
@@ -1826,20 +1830,33 @@ class FtmJob {
         if (!this.cancelled) this.steps.finish('render');
     }
 
-    // Encode et range une tuile, sauf si elle est entièrement transparente.
-    async saveTile(z, x, y, canvas, ctx) {
+    // Une feuille déjà compressée avec perte (scan en JPEG…) touche-t-elle la
+    // tuile ? (emprise de ses zones gardées)
+    tileLossy(z, x, y) {
+        const r = ftmMercResolution(z) * 256, X0 = -FTM_HALF + x * r, Y1 = FTM_HALF - y * r;
+        const b = { x0: X0, y0: Y1 - r, x1: X0 + r, y1: Y1 };
+        return this.layers.some(l => l.source.lossy && ftmBoundsOverlap(l.bounds ??= ftmPolygonBounds(l.polysMerc), b));
+    }
+
+    // Encode et range une tuile, sauf si elle est entièrement transparente. Le
+    // format suit la qualité des feuilles (même règle que CadoTiles) : WebP avec
+    // perte là où un scan déjà compressé avec perte apparaît (`lossy`), sans
+    // perte ailleurs (PDF vectoriel, PNG : traits nets). Sans WebP dans le
+    // navigateur : JPEG ou PNG.
+    async saveTile(z, x, y, canvas, ctx, lossy) {
         const px = ctx.getImageData(0, 0, 256, 256).data;
         let any = false;
         for (let i = 3; i < px.length; i += 4) if (px[i]) { any = true; break; }
         if (!any) return;
+        const fmt = this.webp ? 'webp' : lossy ? 'jpg' : 'png';
         let out = canvas;
-        if (this.format === 'jpg') {
+        if (fmt === 'jpg') {
             out = document.createElement('canvas'); out.width = out.height = 256;
             const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, 256, 256); o.drawImage(canvas, 0, 0);
         }
-        const mime = this.format === 'png' ? 'image/png' : this.format === 'jpg' ? 'image/jpeg' : 'image/webp';
-        const blob = await new Promise(r => out.toBlob(r, mime, 0.9));
+        const blob = await encodeTileBlob(out, fmt, { lossless: !lossy, quality: 0.92 });
         if (!blob) return;
+        if (lossy) (this.lossyTiles ??= new Set()).add(`${z}/${x}/${y}`);
         if (!this.realFormat) this.realFormat = ftmSniffImage(new Uint8Array(await blob.slice(0, 16).arrayBuffer())) || this.format;
         await this.store.put(z, x, y, blob);
         this.stored++;
@@ -1865,7 +1882,8 @@ class FtmJob {
                 ctx.drawImage(bmp, dx * 128, dy * 128, 128, 128);
                 bmp.close?.();
             }
-            await this.saveTile(z, p.x, p.y, canvas, ctx);
+            const lossy = [[0, 0], [1, 0], [0, 1], [1, 1]].some(([dx, dy]) => this.lossyTiles?.has(`${z + 1}/${2 * p.x + dx}/${2 * p.y + dy}`));
+            await this.saveTile(z, p.x, p.y, canvas, ctx, lossy);
             this.steps.advance(step);
             if (++n % 50 === 0) await new Promise(r => setTimeout(r, 0));
         }

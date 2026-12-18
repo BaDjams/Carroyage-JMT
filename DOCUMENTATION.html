@@ -816,16 +816,21 @@ em { font-style: italic; }
   sa propre emprise), fond et MNT ; <code>bounds</code> des métadonnées = emprise de la zone. Calculs
   dans <code>fileToMbtilesCore.js</code>, chargé avec le créateur. Tests : <code>node
   tools/test_file_to_mbtiles.mjs</code>, <code>node tools/test_mbtiles_zone_browser.mjs &lt;module-playwright&gt;</code>.</li>
-<li>Choix « Format des tuiles » (<code>#creator-tile-format</code>) : <strong>WebP</strong> (conseillé, proposé
-  si le navigateur sait l'écrire), <strong>format d'origine</strong>, <strong>JPEG</strong> ou <strong>PNG</strong>. Format
-  imposé : une tuile reçue déjà dans ce format est gardée octet pour octet ; les autres
-  sont ré-encodées — en WebP sans perte celles venues en PNG (cartes, textes), avec
-  perte (qualité 0,92) les photos composées. En WebP, une photo d'une couche simple
-  reçue en JPEG reste en JPEG, octet pour octet : la recompresser l'alourdit et la
-  dégrade (même règle dans CadoTiles). Format d'origine : passthrough des couches simples ;
-  les couches composées (plusieurs sources, Yandex) sont rangées en WebP, en JPEG si le
-  navigateur ne sait pas écrire le WebP. Le relief (<code>terrain_tiles</code>) reste en PNG.
+<li>Format des tuiles : <strong>aucun choix</strong>, le meilleur selon la source (mêmes règles que
+  CadoTiles ; lu par CadoTour et AlpineQuest 2.2.8). Couche simple : une tuile JPEG ou
+  WebP gardée octet pour octet (recompresser une photo l'alourdit et la dégrade : 499 Mo
+  au lieu de 339 pour une zone Google Satellite), une tuile PNG en WebP sans perte.
+  Couches composées (plusieurs sources, Yandex, cache ArcGIS) : WebP avec perte
+  (qualité 0,92) si une photo y entre (JPEG, WebP avec perte : <code>isPhotoBytes</code>,
+  <code>utilities.js</code>), sans perte sinon. Sans WebP dans le navigateur : PNG gardé,
+  composées en JPEG. Le relief (<code>terrain_tiles</code>) reste en PNG.
   Test : <code>node tools/test_mbtiles_webp_browser.mjs &lt;module-playwright&gt;</code>.</li>
+<li>Plans (« Générer un MBTiles depuis un fichier ») : WebP selon la qualité de chaque
+  feuille (<code>ftmImageLossy</code>, <code>ftmJp2Lossy</code>, <code>ftmPdfScanned</code>, <code>FTM_TIFF_LOSSY</code> dans
+  <code>fileToMbtilesCore.js</code>, mêmes règles que <code>source::lossy_file</code> de CadoTiles) : avec
+  perte là où apparaît un scan déjà compressé avec perte (JPEG, GeoTIFF JPEG, JPEG 2000
+  irréversible, PDF d'un scan), sans perte ailleurs (PDF vectoriel, PNG). Le choix de
+  compression ne reste que pour la sortie GeoTIFF.</li>
 <li>Case « Ajouter les lignes de profondeur aquatiques » : isobathes cuites dans les
   tuiles du fond aux zooms 11 et plus, demandées en même temps que chaque tuile
   (<code>isobathTile</code>, cf. §7.9). Seules les tuiles qui portent une ligne sont
@@ -2141,12 +2146,10 @@ python3<span class="w"> </span>tools/bathy_mbtiles.py<span class="w"> </span>bat
 <h3 id="85-mbtiles-drone-dji">8.5 MBTiles (drone DJI)</h3>
 <ul>
 <li>SQLite 3 (sql.js) en mémoire</li>
-<li>Tuiles 256×256 transparentes (overlay), PNG par défaut — lu à coup sûr par les
-  drones DJI — ou WebP sans perte au choix (« Tuiles du .mbtiles », visible quand le
-  format MBTiles est coché ; <code>readMbtilesTileFormat</code>, <code>encodeTileBlob</code> dans
-  <code>utilities.js</code>). Mêmes pixels qu'en PNG ; pas de gain de poids garanti : sur un
-  carroyage UTM épars (traits fins semi-transparents), l'encodeur de Chromium le rend
-  plus lourd (mesuré : +47 %)</li>
+<li>Tuiles 256×256 transparentes (overlay), en PNG, sans choix (<code>CARROYAGE_TILE_FORMAT</code>,
+  <code>utilities.js</code>) : du dessin, sans perte, et le plus léger ici — sur un carroyage UTM
+  épars (traits fins semi-transparents), le WebP sans perte de Chromium pèse davantage
+  (mesuré : 150 Ko au lieu de 102, <code>tools/test_mbtiles_webp_browser.mjs</code>)</li>
 <li>Convention TMS (Y inversé)</li>
 <li>Plage de zoom typique : 17-19</li>
 <li>Limite canvas : 8192 px (alerte au-delà)</li>

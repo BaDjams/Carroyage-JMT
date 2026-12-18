@@ -115,11 +115,11 @@ try {
     // (Niveau 0 aussi : la vue de départ, toute la France, avant le recentrage.)
     assert.ok(cacheRequests.includes(9) && cacheRequests.every(l => l === 9 || l === 0), `niveaux lus : ${[...new Set(cacheRequests)]}`);
 
-    // ---- Créer MBTiles : zooms 17 et 18, PNG ----
+    // ---- Créer MBTiles : zooms 17 et 18 ; cache en PNG : WebP sans perte ----
     cacheRequests.length = 0;
     const [w, s] = proj4(L93, 'WGS84', [ZONE[0] - 60, ZONE[1] - 60]), [e, n] = proj4(L93, 'WGS84', [ZONE[2] + 60, ZONE[3] + 60]);
     await page.evaluate(([s, w, n, e]) => {
-        document.getElementById('creator-tile-format').value = 'png';
+
         document.querySelectorAll('.zoom-checkbox-label').forEach(el => el.classList.toggle('checked', ['17', '18'].includes(el.dataset.zoom)));
         creatorMap.fire(L.Draw.Event.CREATED, { layer: L.rectangle([[s, w], [n, e]]), layerType: 'rectangle' });
         window.showSaveFilePicker = undefined;
@@ -160,7 +160,7 @@ try {
         db.close();
         return { meta, out };
     }, [readFileSync(file).toString('base64'), probes]);
-    assert.equal(found.meta.format, 'png');
+    assert.equal(found.meta.format, 'webp');
     for (const p of found.out) {
         assert.ok(!p.missing, `z${p.z} ${p.kind} : tuile absente`);
         if (p.kind === 'repère') {

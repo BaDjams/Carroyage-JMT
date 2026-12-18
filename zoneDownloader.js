@@ -149,7 +149,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (exportBtn) {
         const updateBtnText = () => {
             const fmt = document.querySelector('input[name="zone-file-format"]:checked').value;
-            if (fmt === 'MBTILES') exportBtn.textContent = "Générer l'overlay DJI (.mbtiles)";
+            if (fmt === 'MBTILES') exportBtn.textContent = "Générer l'overlay (.mbtiles)";
             else exportBtn.textContent = `Générer le fichier ${fmt}`;
         };
 
@@ -1413,7 +1413,7 @@ async function generateZoneMBTiles(filename, useUtm, useCfsi, useCado, gridMode 
         gridMode,
         useDfci,
         extraMetadata,
-        readMbtilesTileFormat('zone-mbtiles-format'),
+        CARROYAGE_TILE_FORMAT,
         nauticStep
     );
 

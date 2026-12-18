@@ -476,17 +476,10 @@
                                     <label class="inline-flex items-center"><input type="radio" name="file-format" value="KMZ" class="custom-radio" checked><span class="px-3 py-1 border border-default rounded cursor-pointer text-sm button-outline w-24 text-center">KMZ</span></label>
                                     <label class="inline-flex items-center"><input type="radio" name="file-format" value="KML" class="custom-radio"><span class="px-3 py-1 border border-default rounded cursor-pointer text-sm button-outline w-24 text-center">KML</span></label>
                                     <label class="inline-flex items-center"><input type="radio" name="file-format" value="GeoJSON" class="custom-radio"><span class="px-3 py-1 border border-default rounded cursor-pointer text-sm button-outline w-24 text-center">GeoJSON</span></label>
-                                    <label class="inline-flex items-center"><input type="radio" name="file-format" value="MBTILES" class="custom-radio"><span class="px-3 py-1 border border-default rounded cursor-pointer text-sm button-outline w-32 text-center bg-green-100 dark:bg-green-900 border-green-400">DJI (MBTILES)</span></label>
+                                    <label class="inline-flex items-center"><input type="radio" name="file-format" value="MBTILES" class="custom-radio"><span class="px-3 py-1 border border-default rounded cursor-pointer text-sm button-outline w-32 text-center bg-green-100 dark:bg-green-900 border-green-400">MBTILES</span></label>
                                     <label class="inline-flex items-center"><input type="radio" name="file-format" value="GPX" class="custom-radio"><span class="px-3 py-1 border border-default rounded cursor-pointer text-sm button-outline w-24 text-center">GPX</span></label>
                                     <label class="inline-flex items-center"><input type="radio" name="file-format" value="CSV" class="custom-radio"><span class="px-3 py-1 border border-default rounded cursor-pointer text-sm button-outline w-24 text-center">CSV</span></label>
                                 </div>
-                            <div id="cado-mbtiles-format-row" class="hidden mt-2 text-center">
-                                <label for="cado-mbtiles-format" class="text-sm text-content mr-2">Tuiles du .mbtiles :</label>
-                                <select id="cado-mbtiles-format" class="input-field px-2 py-1 border rounded text-sm dark:bg-gray-700 dark:text-white">
-                                    <option value="png">PNG (drones DJI)</option>
-                                    <option value="webp">WebP sans perte (CadoTour, Carroyage-JMT)</option>
-                                </select>
-                            </div>
                             </div>
                             <div>
                                 <h4 class="font-medium text-content text-center mb-2">Contenu :</h4>
@@ -927,22 +920,15 @@
                                 <label class="inline-flex items-center"><input type="radio" name="zone-file-format" value="KMZ" class="custom-radio" checked><span class="px-3 py-1 border border-default rounded cursor-pointer text-sm button-outline w-24 text-center">KMZ</span></label>
                                 <label class="inline-flex items-center"><input type="radio" name="zone-file-format" value="KML" class="custom-radio"><span class="px-3 py-1 border border-default rounded cursor-pointer text-sm button-outline w-24 text-center">KML</span></label>
                                 <label class="inline-flex items-center"><input type="radio" name="zone-file-format" value="GeoJSON" class="custom-radio"><span class="px-3 py-1 border border-default rounded cursor-pointer text-sm button-outline w-24 text-center">GeoJSON</span></label>
-                                <label class="inline-flex items-center"><input type="radio" name="zone-file-format" value="MBTILES" class="custom-radio"><span class="px-3 py-1 border border-default rounded cursor-pointer text-sm button-outline w-32 text-center bg-green-100 dark:bg-green-900 border-green-400">DJI (MBTILES)</span></label>
+                                <label class="inline-flex items-center"><input type="radio" name="zone-file-format" value="MBTILES" class="custom-radio"><span class="px-3 py-1 border border-default rounded cursor-pointer text-sm button-outline w-32 text-center bg-green-100 dark:bg-green-900 border-green-400">MBTILES</span></label>
                                 <label class="inline-flex items-center"><input type="radio" name="zone-file-format" value="GPX" class="custom-radio"><span class="px-3 py-1 border border-default rounded cursor-pointer text-sm button-outline w-24 text-center">GPX</span></label>
                                 <label class="inline-flex items-center"><input type="radio" name="zone-file-format" value="CSV" class="custom-radio"><span class="px-3 py-1 border border-default rounded cursor-pointer text-sm button-outline w-24 text-center">CSV</span></label>
                                 <label class="inline-flex items-center" title="Modèle numérique de terrain ASTER GDEM V3 (résolution ~30 m) de la zone dessinée, format ESRI ASCII Grid (.dem) ouvrable dans QGIS/ArcGIS. Récupéré via l'API OpenTopography (clé gratuite requise dans config.private.js)."><input type="radio" name="zone-file-format" value="DEM" class="custom-radio"><span class="px-3 py-1 border border-default rounded cursor-pointer text-sm button-outline w-24 text-center">DEM (ASTER)</span></label>
                             </div>
-                            <div id="zone-mbtiles-format-row" class="hidden mt-2 text-center">
-                                <label for="zone-mbtiles-format" class="text-sm text-content mr-2">Tuiles du .mbtiles :</label>
-                                <select id="zone-mbtiles-format" class="input-field px-2 py-1 border rounded text-sm dark:bg-gray-700 dark:text-white">
-                                    <option value="png">PNG (drones DJI)</option>
-                                    <option value="webp">WebP sans perte (CadoTour, Carroyage-JMT)</option>
-                                </select>
-                            </div>
                         </div>
 
                         <div class="text-xs text-secondary text-center italic">
-                            <strong>Note :</strong> L'export DJI crée un fichier <code>.mbtiles</code> transparent contenant uniquement les grilles et tracés (sans fond de carte), à placer dans le dossier de la télécommande.<br>
+                            <strong>Note :</strong> L'export MBTiles crée un fichier <code>.mbtiles</code> transparent contenant uniquement les grilles et tracés (sans fond de carte), à placer dans le dossier de la télécommande.<br>
                             <strong>DEM :</strong> altitude ASTER GDEM V3 (~30 m/pixel) de la zone dessinée, via l'API OpenTopography — nécessite une clé API gratuite.
                         </div>
                     </div>
@@ -1026,12 +1012,7 @@
                                 <input type="text" id="creator-filename" class="input-field w-full px-3 py-2 border rounded dark:bg-gray-700 dark:text-white" placeholder="Mon_Export_Offline">
                             </div>
 
-                            <!-- Format des tuiles (options posées par mbtilesCreator.js) -->
-                            <div>
-                                <label for="creator-tile-format" class="block mb-2 text-sm font-bold text-gray-900 dark:text-white">Format des tuiles :</label>
-                                <select id="creator-tile-format" class="input-field w-full px-3 py-2 border rounded dark:bg-gray-700 dark:text-white"></select>
-                                <p class="text-xs text-gray-500 mt-1">WebP : sans perte pour les cartes ; une photo reçue en JPEG reste en JPEG, plus légère et intacte ; les fonds composés avec perte. Le relief (MNT) reste en PNG.</p>
-                            </div>
+                            <p class="text-xs text-gray-500">Tuiles au meilleur format selon la source : une photo reçue en JPEG reste en JPEG, une carte reçue en PNG passe en WebP sans perte ; un fond composé passe en WebP, avec perte s'il contient une photo. Le relief (MNT) reste en PNG.</p>
                         </div>
 
                         <!-- Sélecteur de Zooms -->

@@ -268,7 +268,7 @@ try {
     const travail = async () => {
         await page.evaluate(() => {
             window.showSaveFilePicker = undefined;
-            const job = new MbtilesJob(window.__jobId = (window.__jobId || 900) + 1, L.latLngBounds([48.38, -4.49], [48.41, -4.44]), [15], fondsConfig(), 'essai-tuiles', false, null, 'origine', null);
+            const job = new MbtilesJob(window.__jobId = (window.__jobId || 900) + 1, L.latLngBounds([48.38, -4.49], [48.41, -4.44]), [15], fondsConfig(), 'essai-tuiles', false, null, null);
             activeJobs.push(job); window.__job = job; job.start();
         });
         return page.locator('#job-' + await page.evaluate(() => window.__job.id));

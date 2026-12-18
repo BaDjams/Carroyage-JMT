@@ -4,11 +4,10 @@
 // - Calque de carroyage (.mbtiles « overlay ») : en WebP, les mêmes pixels qu'en
 //   PNG (sans perte), et `format=webp` dans les métadonnées. Le poids n'est pas
 //   vérifié : sur ce carroyage UTM épars, le WebP est plus lourd (cf. utilities.js).
-// - Créer MBTiles : selon le format choisi, une tuile déjà au bon format est
-//   gardée octet pour octet, une tuile PNG passe en WebP sans perte, une photo
-//   reçue en JPEG reste en JPEG en WebP (la recompresser l'alourdit et la
-//   dégrade) ; « format d'origine » ne touche à rien, et une couche composée y
-//   est rangée en WebP.
+// - plus aucun choix de format (calque de carroyage en PNG, le plus léger ici) ;
+// - Créer MBTiles, le meilleur format selon la source : une tuile JPEG ou WebP
+//   gardée octet pour octet, une tuile PNG en WebP sans perte ; une couche
+//   composée en WebP, avec perte si une photo y entre, sans perte sinon.
 // Tuiles servies par le parcours : aucune requête ne sort.
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -90,22 +89,14 @@ try {
     assert.equal(overlay.signaturesWebp, overlay.n[1]);
     assert.equal(overlay.ecart, 0, 'WebP sans perte : les mêmes pixels que le PNG');
 
-    // ---- Choix du format, visible pour MBTiles seulement ----
-    const choisir = (nom, valeur, rangee) => page.evaluate(([n, v, r]) => {
-        const radio = document.querySelector(`input[name="${n}"][value="${v}"]`);
-        radio.checked = true; radio.dispatchEvent(new Event('change'));
-        return document.getElementById(r).classList.contains('hidden');
-    }, [nom, valeur, rangee]);
-    for (const [nom, rangee] of [['file-format', 'cado-mbtiles-format-row'], ['zone-file-format', 'zone-mbtiles-format-row']]) {
-        assert.equal(await choisir(nom, 'MBTILES', rangee), false, rangee);
-        assert.equal(await choisir(nom, 'KMZ', rangee), true, rangee);
-    }
+    // ---- Plus aucun choix de format : ni calque de carroyage, ni Créer MBTiles ----
+    assert.deepEqual(await page.evaluate(() => ['cado-mbtiles-format', 'zone-mbtiles-format', 'creator-tile-format'].map(id => !!document.getElementById(id))),
+        [false, false, false]);
+    assert.equal(await page.evaluate(() => CARROYAGE_TILE_FORMAT), 'png', 'calque de carroyage : PNG, le plus léger ici');
 
-    // ---- Créer MBTiles ----
+    // ---- Créer MBTiles : le meilleur format selon la source ----
     await page.locator('button[data-mode="creator"]').click();
-    await page.waitForFunction(() => typeof MbtilesJob === 'function' && document.getElementById('creator-tile-format')?.options.length === 4);
-    assert.deepEqual(await page.evaluate(() => [...document.getElementById('creator-tile-format').options].map(o => o.value)),
-        ['webp', 'origine', 'jpg', 'png']);
+    await page.waitForFunction(() => typeof MbtilesJob === 'function');
     const corps = await page.evaluate(async () => {
         const c = document.createElement('canvas'); c.width = c.height = 256;
         const x = c.getContext('2d');
@@ -127,10 +118,8 @@ try {
         const couche = (...noms) => ({ id: 'essai', name: 'Essai', layers: noms.map(n => ({ url: `https://tuiles.test/${n}/{z}/{x}/{y}` })) });
         const bornes = L.latLngBounds([48.38, -4.5], [48.39, -4.49]);
         const tuile = { z: 15, x: 15973, y: 11270 };
-        const sig = async blob => {
-            const b = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
-            return b[0] === 0xFF ? 'jpg' : b[0] === 0x89 ? 'png' : String.fromCharCode(b[8], b[9], b[10], b[11]) === 'WEBP' ? 'webp' : '?';
-        };
+        const octets = async blob => new Uint8Array(await blob.arrayBuffer());
+        const sig = b => b[0] === 0xFF ? 'jpg' : b[0] === 0x89 ? 'png' : String.fromCharCode(b[8], b[9], b[10], b[11]) === 'WEBP' ? 'webp' : '?';
         const pixels = async blob => {
             const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none' });
             const c = document.createElement('canvas'); c.width = c.height = 256;
@@ -140,36 +129,26 @@ try {
         const ecart = (a, b) => { let e = 0; for (let i = 0; i < a.length; i++) e = Math.max(e, Math.abs(a[i] - b[i])); return e; };
         const source = async n => (await fetch(`https://tuiles.test/${n}/15/0/0`)).blob();
         const out = {};
-        for (const [cle, noms, format] of [
-            ['webp/carte', ['carte'], 'webp'], ['webp/photo', ['photo'], 'webp'], ['webp/deja', ['deja'], 'webp'],
-            ['origine/carte', ['carte'], 'origine'], ['origine/composee', ['photo', 'carte'], 'origine'],
-            ['jpg/carte', ['carte'], 'jpg'], ['png/photo', ['photo'], 'png'],
-        ]) {
-            const job = new MbtilesJob(900 + Object.keys(out).length, bornes, [15], couche(...noms), 'essai', false, null, format);
+        for (const [cle, noms] of [['carte', ['carte']], ['photo', ['photo']], ['deja', ['deja']], ['photo+carte', ['photo', 'carte']], ['carte+carte', ['carte', 'carte']]]) {
+            const job = new MbtilesJob(900 + Object.keys(out).length, bornes, [15], couche(...noms), 'essai', false, null);
             const blob = await job._processTile(tuile);
-            const src = await source(noms[0]);
-            const memesOctets = noms.length === 1
-                && btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer()))) === btoa(String.fromCharCode(...new Uint8Array(await src.arrayBuffer())));
-            out[cle] = { format: await sig(blob), meta: job.tileFormat, memesOctets, ecart: ecart(await pixels(blob), await pixels(src)) };
+            const b = await octets(blob), src = await source(noms[noms.length - 1]), s = await octets(src);
+            out[cle] = { format: sig(b), photo: isPhotoBytes(b), meta: job.tileFormat,
+                memesOctets: b.length === s.length && b.every((v, i) => v === s[i]), ecart: ecart(await pixels(blob), await pixels(src)) };
             job.cancel?.();
         }
         return out;
     });
-    // Format imposé WebP : la carte passe SANS perte, la photo reçue en JPEG reste
-    // en JPEG octet pour octet (et le fichier se dit JPEG), la tuile déjà en WebP
-    // reste octet pour octet.
-    assert.deepEqual([essais['webp/carte'].format, essais['webp/carte'].meta, essais['webp/carte'].ecart], ['webp', 'webp', 0]);
-    assert.deepEqual([essais['webp/photo'].format, essais['webp/photo'].memesOctets, essais['webp/photo'].meta], ['jpg', true, 'jpg']);
-    assert.deepEqual([essais['webp/deja'].format, essais['webp/deja'].memesOctets], ['webp', true]);
-    // Format d'origine : rien n'est touché ; une couche composée est rangée en WebP.
-    assert.deepEqual([essais['origine/carte'].format, essais['origine/carte'].memesOctets, essais['origine/carte'].meta], ['png', true, 'png']);
-    assert.deepEqual([essais['origine/composee'].format, essais['origine/composee'].meta], ['webp', 'webp']);
-    // JPEG et PNG imposés.
-    assert.deepEqual([essais['jpg/carte'].format, essais['jpg/carte'].meta], ['jpg', 'jpg']);
-    assert.deepEqual([essais['png/photo'].format, essais['png/photo'].meta, essais['png/photo'].ecart], ['png', 'png', 0]);
-
+    // Couche simple : la carte (PNG) passe en WebP SANS perte ; la photo (JPEG) et
+    // la tuile déjà en WebP restent octet pour octet.
+    assert.deepEqual([essais.carte.format, essais.carte.photo, essais.carte.meta, essais.carte.ecart], ['webp', false, 'webp', 0]);
+    assert.deepEqual([essais.photo.format, essais.photo.memesOctets, essais.photo.meta], ['jpg', true, 'jpg']);
+    assert.deepEqual([essais.deja.format, essais.deja.memesOctets], ['webp', true]);
+    // Composée : avec perte si une photo y entre, sans perte sinon.
+    assert.deepEqual([essais['photo+carte'].format, essais['photo+carte'].photo, essais['photo+carte'].meta], ['webp', true, 'webp']);
+    assert.deepEqual([essais['carte+carte'].format, essais['carte+carte'].photo, essais['carte+carte'].ecart], ['webp', false, 0]);
     assert.deepEqual(errors, []);
-    console.log(`WebP : carroyage à pixels identiques (PNG ${overlay.octetsPng} octets, WebP ${overlay.octetsWebp}) ; Créer MBTiles conforme au format choisi.`);
+    console.log(`WebP : carroyage à pixels identiques (PNG ${overlay.octetsPng} octets, WebP ${overlay.octetsWebp}) ; Créer MBTiles au meilleur format selon la source.`);
 } finally {
     await browser.close();
     server.close();

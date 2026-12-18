@@ -69,7 +69,7 @@ try {
         if (native && !small) ftmState.viewer.polys = [[[1900, 1900], [2500, 1900], [2500, 2500], [1900, 2500]]];
         document.getElementById('ftm-zmin').value = small ? 16 : native ? 17 : 12;
         document.getElementById('ftm-zmax').value = small ? 18 : native ? 19 : 14;
-        document.getElementById('ftm-format').value = 'png';
+
         ftmStartJob();
     }, process.argv.includes('--native'));
     await page.waitForFunction(() => window.__jp2Output, null, { timeout: 120000 });
@@ -80,9 +80,9 @@ try {
     const meta = Object.fromEntries(db.exec('SELECT name,value FROM metadata')[0].values);
     const levels = db.exec('SELECT zoom_level,COUNT(*) FROM tiles GROUP BY zoom_level')[0].values;
     const tile = db.exec('SELECT tile_data FROM tiles LIMIT 1')[0].values[0][0];
-    assert.equal(meta.format, 'png'); assert.ok(meta.description.includes('JP2'));
+    assert.equal(meta.format, 'webp'); assert.ok(meta.description.includes('JP2'));
     assert.equal(levels.length, 3); assert.ok(levels.every(([, n]) => n > 0));
-    assert.deepEqual([...tile.slice(0, 4)], [137, 80, 78, 71]);
+    assert.deepEqual([...tile.slice(0, 4)], [82, 73, 70, 70]);   // RIFF : WebP
     assert.equal(db.exec('PRAGMA integrity_check')[0].values[0][0], 'ok');
     assert.deepEqual(errors, []); assert.deepEqual(requests, []);
     console.log({ info, bytes: bytes.length, levels, bounds: meta.bounds, status: 'MBTiles relu, aucune image envoyée' });

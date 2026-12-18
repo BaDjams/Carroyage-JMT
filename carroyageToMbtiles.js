@@ -6,7 +6,7 @@
  * gridMode ('utm' ou 'mgrs') choisit la désignation de la grille UTM dessinée.
  * useDfci ajoute le carroyage DFCI (sécurité civile).
  * nauticStep (1 ou 3, 0 = aucun) ajoute le carroyage nautique en minutes de degré.
- * tileFormat : 'png' (drones DJI) ou 'webp' (sans perte, cf. encodeTileBlob).
+ * tileFormat : 'png' (CARROYAGE_TILE_FORMAT, le plus léger pour ce dessin) ou 'webp' (sans perte).
  */
 async function generateMbtilesProcess(filename, useUtm, useCfsi, useCado, bbox, baseZoom, userPOIs, optionalCadoData = null, gridMode = 'utm', useDfci = false, extraMetadata = {}, tileFormat = 'png', nauticStep = 0) {
     if (tileFormat !== 'webp') tileFormat = 'png';

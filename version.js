@@ -1,12 +1,21 @@
 // version.js
 
 // Source unique de vérité pour la version de l'application.
-const APP_VERSION = '23.63';
+const APP_VERSION = '23.64';
 
 // Une ligne courte par changement, telle que l'utilisateur la voit : ce qui change,
 // sans le pourquoi ni le comment. Guillemets doubles : les apostrophes françaises
 // s'écrivent telles quelles.
 const CHANGELOG = [
+  {
+    version: "23.64",
+    date: "2026-12-18",
+    changes: [
+      "Plus aucun choix de format des tuiles (Créer MBTiles, plans, calque de carroyage) : le meilleur selon la source. Une photo reçue en JPEG reste en JPEG, une carte reçue en PNG passe en WebP sans perte ; un fond composé passe en WebP, avec perte s'il contient une photo",
+      "Plans en MBTiles : un scan en JPEG donne des tuiles compressées avec perte, un PDF vectoriel ou un PNG des tuiles sans perte, aux traits nets",
+      "Calque de carroyage en .mbtiles : toujours en PNG, le plus léger pour ce dessin ; l'option « drones DJI » est retirée",
+    ],
+  },
   {
     version: "23.63",
     date: "2026-12-17",
